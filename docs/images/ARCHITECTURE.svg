@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1510" viewBox="0 0 1000 1510">
+<defs>
+<marker id="arr-white" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4.5 L0 9 Z" fill="#d4d9e0"/></marker>
+<marker id="arr-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4.5 L0 9 Z" fill="#77bc98"/></marker>
+</defs>
+<rect width="1000" height="1510" fill="#17191d"/>
+<text x="500" y="42" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="34" font-weight="700" fill="#e8ebef">AgroMixer — Core E6</text>
+<text x="500" y="73" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#c2c8d0">Causal Dual-Pathway Multiscale Quantile Forecasting</text>
+<rect x="65" y="100" width="270" height="74" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="200.0" y="122.08" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="19" font-weight="700" fill="#e8ebef">Vegetation history</text>
+<text x="200.0" y="145.07999999999998" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">3 real observations</text>
+<text x="200.0" y="166.07999999999998" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">NDVI · GNDVI · EVI</text>
+<rect x="365" y="100" width="270" height="74" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="500.0" y="132.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">Past weather</text>
+<text x="500.0" y="155.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Daily observations + masks</text>
+<rect x="655" y="100" width="280" height="74" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="795.0" y="132.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">Future weather</text>
+<text x="795.0" y="155.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Noisy forecasts + masks</text>
+<path d="M200 174 V195" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M500 174 V184 H795 V174" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round"/>
+<path d="M647 184 V195" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<circle cx="647" cy="184" r="3.2" fill="#d4d9e0"/>
+<rect x="65" y="195" width="270" height="100" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="200.0" y="219.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">Preprocessing</text>
+<text x="200.0" y="242.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Standardization</text>
+<text x="200.0" y="263.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Ages + slopes · (B, 18)</text>
+<text x="200.0" y="284.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">No interpolation</text>
+<rect x="365" y="195" width="570" height="100" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="650.0" y="230.4" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">Preprocessing + concatenation</text>
+<text x="650.0" y="253.4" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Standardization + arcsinh · zero-fill + masks</text>
+<text x="650.0" y="274.4" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Fourier calendar + future flag · (B, L, 23)</text>
+<path d="M200 295 V318" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M650 295 V318" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<rect x="65" y="318" width="270" height="91" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="200.0" y="348.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">Slow encoder</text>
+<text x="200.0" y="371.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">MLP · 18 → 64 → 64</text>
+<text x="200.0" y="392.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">(B, 64)</text>
+<rect x="365" y="318" width="570" height="113" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="650" y="345" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#e8ebef">Causal weather pyramid</text>
+<text x="650" y="366" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Trailing moving averages · same daily grid</text>
+<rect x="385" y="381" width="168" height="39" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="469.0" y="406.58" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="19" font-weight="700" fill="#e8ebef">1 day</text>
+<path d="M469 420 V456" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<rect x="385" y="456" width="168" height="72" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="469.0" y="487.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">GRU</text>
+<text x="469.0" y="510.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">64 hidden units</text>
+<rect x="566" y="381" width="168" height="39" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="650.0" y="406.58" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="19" font-weight="700" fill="#e8ebef">3 days</text>
+<path d="M650 420 V456" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<rect x="566" y="456" width="168" height="72" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="650.0" y="487.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">GRU</text>
+<text x="650.0" y="510.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">64 hidden units</text>
+<rect x="747" y="381" width="168" height="39" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="831.0" y="406.58" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="19" font-weight="700" fill="#e8ebef">7 days</text>
+<path d="M831 420 V456" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<rect x="747" y="456" width="168" height="72" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="831.0" y="487.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">GRU</text>
+<text x="831.0" y="510.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">64 hidden units</text>
+<path d="M469 528 V543 H831 V528" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round"/>
+<path d="M650 528 V560" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<circle cx="650" cy="543" r="3.2" fill="#d4d9e0"/>
+<rect x="390" y="560" width="545" height="62" rx="10" fill="#222f3e" stroke="#79a9d4" stroke-width="1.6"/>
+<text x="662.5" y="586.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#e8ebef">Gather requested days</text>
+<text x="662.5" y="609.9" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">(B, R, 3, 64)</text>
+<rect x="242" y="560" width="128" height="62" rx="10" fill="#26292e" stroke="#959ba5" stroke-width="1.6"/>
+<text x="306.0" y="585.3" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="15" font-weight="700" fill="#e8ebef">Day indices</text>
+<text x="306.0" y="608.3" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">(B, R)</text>
+<path d="M370 591 H390" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M650 622 V670" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M200 409 V830 H250 V850" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M200 646 H493 V690 H510" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<circle cx="200" cy="646" r="3.2" fill="#d4d9e0"/>
+<rect x="242" y="670" width="236" height="100" rx="10" fill="#322b40" stroke="#b79bd5" stroke-width="1.6"/>
+<text x="360.0" y="705.08" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="19" font-weight="700" fill="#e8ebef">Forecast horizon</text>
+<text x="360.0" y="728.08" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Days since last obs. / 30</text>
+<text x="360.0" y="749.08" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Linear 1 → 16 · (B, R, 16)</text>
+<rect x="510" y="670" width="425" height="100" rx="10" fill="#322b40" stroke="#b79bd5" stroke-width="1.6"/>
+<text x="722.5" y="706.04" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="22" font-weight="700" fill="#e8ebef">Scale attention</text>
+<text x="722.5" y="729.04" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Horizon-aware weighting of 3 weather scales</text>
+<text x="722.5" y="750.04" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">(B, R, 64)</text>
+<path d="M478 742 H510" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M360 770 V850" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M723 770 V850" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<rect x="150" y="850" width="785" height="92" rx="10" fill="#322b40" stroke="#b79bd5" stroke-width="1.6"/>
+<text x="542.5" y="882.36" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#e8ebef">Shared MLP · 144 → 128 → 128</text>
+<text x="542.5" y="905.36" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Concatenate: vegetation 64 + weather context 64 + horizon 16</text>
+<text x="542.5" y="926.36" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">(B, R, 128)</text>
+<path d="M542 942 V958 H275 V979" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M542 958 H810 V979" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M542 958 V979" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<circle cx="542" cy="958" r="3.2" fill="#d4d9e0"/>
+<rect x="150" y="979" width="250" height="74" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="275.0" y="1012.22" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#e8ebef">NDVI head</text>
+<text x="275.0" y="1035.22" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">δ, a, b · (B, R, 3)</text>
+<rect x="417" y="979" width="250" height="74" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="542.0" y="1012.22" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#e8ebef">GNDVI head</text>
+<text x="542.0" y="1035.22" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">δ, a, b · (B, R, 3)</text>
+<rect x="685" y="979" width="250" height="74" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="810.0" y="1012.22" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#e8ebef">EVI head</text>
+<text x="810.0" y="1035.22" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">δ, a, b · (B, R, 3)</text>
+<path d="M275 1053 V1070 H810 V1053" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round"/>
+<path d="M542 1053 V1090" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<circle cx="542" cy="1070" r="3.2" fill="#d4d9e0"/>
+<path d="M65 137 H28 V1136 H150" fill="none" stroke="#77bc98" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#arr-green)"/>
+<text x="83" y="1073" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="400" fill="#97d2b1">Last observed</text>
+<text x="83" y="1092" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="400" fill="#97d2b1">values (B, 3)</text>
+<text x="83" y="1111" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="400" fill="#97d2b1">Target scaler</text>
+<rect x="150" y="1090" width="785" height="92" rx="10" fill="#20352d" stroke="#77bc98" stroke-width="1.6"/>
+<text x="542.5" y="1122.36" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#e8ebef">Residual + Softplus offsets</text>
+<text x="542.5" y="1145.36" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Median = last observed value + predicted change</text>
+<text x="542.5" y="1166.36" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Positive offsets → ordered quantiles</text>
+<path d="M542 1182 V1200" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<rect x="150" y="1200" width="785" height="82" rx="10" fill="#322b40" stroke="#b79bd5" stroke-width="1.6"/>
+<text x="542.5" y="1237.86" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#e8ebef">Probabilistic forecast</text>
+<text x="542.5" y="1260.86" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">q10 · q50 · q90   |   (B, R, 3, 3)   |   standardized units</text>
+<path d="M542 1282 V1299 H280 V1320" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<path d="M542 1299 H730 V1320" fill="none" stroke="#d4d9e0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr-white)"/>
+<circle cx="542" cy="1299" r="3.2" fill="#d4d9e0"/>
+<rect x="65" y="1320" width="430" height="90" rx="10" fill="#373025" stroke="#d7b27b" stroke-width="1.6"/>
+<text x="280.0" y="1350.72" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#e8ebef">Training</text>
+<text x="280.0" y="1373.72" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Masked Pinball Loss</text>
+<text x="280.0" y="1394.72" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Standardized targets + validity mask</text>
+<rect x="515" y="1320" width="420" height="90" rx="10" fill="#26292e" stroke="#959ba5" stroke-width="1.6"/>
+<text x="725.0" y="1350.72" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#e8ebef">After training</text>
+<text x="725.0" y="1373.72" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Inverse scaling → Ensemble → CQR</text>
+<text x="725.0" y="1394.72" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="16" font-weight="400" fill="#d2d7df">Calibration on reserved areas</text>
+<path d="M65 1430 H935" stroke="#454a52"/>
+<rect x="65" y="1446" width="17" height="17" rx="3" fill="#20352d" stroke="#77bc98"/>
+<text x="90" y="1460" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="14" font-weight="400" fill="#c9ced6">Vegetation</text>
+<rect x="245" y="1446" width="17" height="17" rx="3" fill="#222f3e" stroke="#79a9d4"/>
+<text x="270" y="1460" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="14" font-weight="400" fill="#c9ced6">Weather</text>
+<rect x="416" y="1446" width="17" height="17" rx="3" fill="#322b40" stroke="#b79bd5"/>
+<text x="441" y="1460" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="14" font-weight="400" fill="#c9ced6">Fusion / prediction</text>
+<rect x="660" y="1446" width="17" height="17" rx="3" fill="#373025" stroke="#d7b27b"/>
+<text x="685" y="1460" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="14" font-weight="400" fill="#c9ced6">Training</text>
+<path d="M790 1455 H830" fill="none" stroke="#77bc98" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#arr-green)"/>
+<text x="838" y="1460" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="14" font-weight="400" fill="#c9ced6">Residual</text>
+<text x="500" y="1490" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="15" font-weight="400" fill="#bac2cc">R = 3 for the official task · B = batch size · L = padded daily sequence length</text>
+</svg>
