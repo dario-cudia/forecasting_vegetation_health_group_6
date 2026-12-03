@@ -1,7 +1,7 @@
 # AgroMixer — Roadmap operativa di implementazione
 
-**Versione:** 2.0 · 28 novembre 2026 · piano di sviluppo  
-**Documenti complementari:** [Specifica architetturale](AGROMIXER_ARCHITECTURE.md) · [Protocollo esperimenti](AGROMIXER_EXPERIMENTS.md)
+**Versione:** 2.1 · 3 dicembre 2026 · piano di sviluppo (2.1: allineata alla divisione del lavoro rev. 3)  
+**Documenti complementari:** [Specifica architetturale](AGROMIXER_ARCHITECTURE.md) · [Protocollo esperimenti](AGROMIXER_EXPERIMENTS.md) · [Divisione del lavoro](DIVISIONE_LAVORO_APPRENDIMENTO.md)
 
 ## 0. Obiettivo e regole di lavoro
 
@@ -11,7 +11,7 @@ Principi per Codex e per chi sviluppa:
 
 1. Leggere i tre Markdown prima di modificare il progetto; verificare stato Git e file già esistenti, non sovrascrivere lavoro dei colleghi.
 2. Una PR o commit logico per componente; test prima di training lungo. Se un'ipotesi sui dati non è verificata, generare diagnostica e fermarsi, non correggere arbitrariamente il dato.
-3. Un'unica implementazione di scaler, metriche, split, pooling, head e loop di training; esperimenti definiti da YAML, niente copia-incolla di modelli.
+3. Un'unica implementazione di scaler, metriche, split, pooling, head e loop di training; esperimenti definiti da YAML, niente copia-incolla di modelli. I *fake* di `src/fakes/` (§1.2) non sono seconde implementazioni: servono come sostituti temporanei durante lo sviluppo e come oracoli nei test, mai per produrre risultati.
 4. Ogni run deve essere ripetibile a partire da config, seed, commit, dati, split e scaler. Risultati negativi conservati.
 5. Training, validation, calibration e test distinti per responsabilità. Test ufficiali non accessibili dal training CLI. Nessuna ricerca di iperparametri su ID/OOD.
 
@@ -29,6 +29,7 @@ repo/
 │   ├── AGROMIXER_ARCHITECTURE.md
 │   ├── AGROMIXER_ROADMAP.md
 │   ├── AGROMIXER_EXPERIMENTS.md
+│   ├── DIVISIONE_LAVORO_APPRENDIMENTO.md
 │   └── protocol_decisions.md         # risposte docenti + decisioni datate
 ├── DATA/                             # raw immutabile, escluso da git
 ├── configs/
@@ -43,7 +44,13 @@ repo/
 ├── src/
 │   ├── __init__.py
 │   ├── config.py
+│   ├── contracts.py                  # Batch, QuantileModel, TargetScaler, check_batch, check_predictions
 │   ├── reproducibility.py
+│   ├── fakes/                        # sostituti per sviluppo e test (§1.2), mai nei risultati
+│   │   ├── synthetic.py              # batch sintetici con segnale noto, aggregati finti
+│   │   ├── scaler.py                 # IdentityScaler
+│   │   ├── models.py                 # DummyPersistence
+│   │   └── metrics_ref.py            # pinball di riferimento (oracolo lento)
 │   ├── data/
 │   │   ├── schema.py                 # nomi, chiavi, enum split, ordine
 │   │   ├── audit.py                  # audit raw train, manifest
@@ -69,6 +76,8 @@ repo/
 │   ├── evaluate.py
 │   └── report.py
 ├── tests/
+│   ├── fixtures/                     # mini_tile/ generati da script, fake_run/, fake_predictions/
+│   ├── test_contracts.py             # stessi test su fake e moduli reali
 │   ├── test_schema.py
 │   ├── test_split.py
 │   ├── test_scaling.py
@@ -114,6 +123,17 @@ python -m src.evaluate --frozen-config runs/final_manifest.json --split ood-t
 
 Ultimi tre comandi solo dopo il freeze e l'autorizzazione del protocollo. `predict.py` deve poter restituire quantili per richieste generiche senza ground truth. Validare parametri CLI e YAML, errore su chiavi non riconosciute. Nessun path assoluto di una macchina nel codice.
 
+### 1.2 Contratto comune e fake
+
+Il primo giorno il gruppo scrive insieme `src/contracts.py`: chiavi e shape del batch (Architecture §2.4), firma `forward` con uscita `B×R×3×3`, interfaccia dello scaler, funzione comune `gather_days` per i modelli ricorrenti e schema della tabella delle predizioni (`run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`). Ogni dipendenza fra persone è coperta da un fake con la stessa interfaccia, così nessuno aspetta il modulo di un collega per scrivere e provare il proprio codice. Catalogo, autori e date di sostituzione sono in [Divisione del lavoro §3](DIVISIONE_LAVORO_APPRENDIMENTO.md).
+
+- Il generatore sintetico ha un segnale noto (il target dipende dalla pioggia media degli ultimi 7 giorni e dalla temperatura media degli ultimi 3, fino al giorno della query) e il meteo dopo la query non influenza il target. Pinball della persistenza e dell'oracolo sono note: servono a verificare training e causalità, non sono evidenza scientifica.
+- I mini-tile in `tests/fixtures/mini_tile/` hanno il formato NPZ/JSON reale ma sono generati da script, non copiati dai dati. Permettono di eseguire i test senza `DATA/`.
+- Gli stessi test di contratto girano sul fake e sul modulo reale; il modulo reale sostituisce il fake solo se li passa. Dopo la sostituzione il fake resta come fixture o oracolo.
+- A fine settimana 1 A pubblica uno **snapshot reale v0** (circa 1.000 finestre dei soli tile di fit, caricatore minimo, `IdentityScaler`) nell'archivio condiviso. B e C lo usano per overfit, smoke ed E0a prima del dataset completo. Contiene dati veri ma serve solo al debug: nessun numero entra nelle tabelle.
+- I prestiti non aspettano moduli di B: B pubblica testa, loss e scheletro del loop in settimana 1; E4a/E4b si scrivono con `nn.GRU` standard e `gather_days`, poi B li integra in `gru.py` in review.
+- I fake si attivano solo da config esplicita (`data.source: synthetic`, `model.name: dummy_persistence`). Ogni run registra `synthetic: true/false` nel manifest; il report rifiuta di mescolare run sintetiche e reali; `evaluate.py` termina con errore se riceve un fake o una run sintetica.
+
 ## 2. Fase 0 — Setup, protocollo, configurazioni (gate G0)
 
 ### 2.1 Chiarimenti esterni in parallelo
@@ -126,6 +146,8 @@ Nel frattempo si può procedere con il train locale e default provvisori: vento 
 
 ```yaml
 protocol_version: 2
+data:
+  source: real                      # synthetic solo per sviluppo e test (§1.2)
 paths:
   data_root: DATA
   splits: splits/splits.json
@@ -174,7 +196,7 @@ metrics:
 
 Default e policy temporale proposti per eliminare ambiguità: congelare prima degli esperimenti. Config override per ogni E-ID con merge esplicito, salvare il YAML risolto. Non consentire config che attivi input vietati (`future_noise`, future vegetation/clouds nel protocollo corrente). Registrare versioni del dataset e delle metriche.
 
-**Gate G0:** un'altra persona clona, installa, importa `src` e lancia i test minimi; configurazione risolta e questioni pendenti registrate. Nessuna dipendenza dall'ambiente personale.
+**Gate G0:** un'altra persona clona, installa, importa `src` e lancia i test minimi; `src/contracts.py` concordato e test di contratto superati da tutti i fake; configurazione risolta e questioni pendenti registrate. Nessuna dipendenza dall'ambiente personale.
 
 ## 3. Fase 1 — Dati, split e preprocessing (gate G1)
 
@@ -227,12 +249,13 @@ Baseline E0a: ultimo indice raw, residual quantiles empirici per passo/indice st
 3. Costruire modello/AdamW. Iterare batch, spostare solo tensori richiesti, `model.train()`, `zero_grad(set_to_none=True)`, forward, masked pinball, check finite, backward, grad clip 1, step. Registrare batch saltati e gradient norm; se loss non finita fermarsi e salvare sample_id diagnostico.
 4. Alla fine di ogni epoca: `eval()` + `torch.inference_mode()`, pred raw con inverse scaling, metriche per indice/passo e macro; log fit loss, val spaziale e temporale, lr, durata e memoria. Non ottimizzare su calibration.
 5. Checkpoint best per pinball spaziale raw macro (minore è meglio); tie: prima epoca; patience 8 epoche senza miglioramenti >1e-8 (default numerico). Salvataggio atomico di state_dict, optimizer per resume, epoch, rng states, config, scaler, split hash. Alla fine ricaricare best, salvare predizioni validation e testare equivalenza dopo reload.
-6. `run_id=experiment_id_seed_timestamp_or_hash` univoco, `status` success/fail, log e config immutabile. Resume solo con stesso config/scaler/data; non confondere ripresa con nuovo seed.
+6. `run_id=experiment_id_seed_timestamp_or_hash` univoco, `status` success/fail, flag `synthetic`, log e config immutabile. Resume solo con stesso config/scaler/data; non confondere ripresa con nuovo seed.
 
 ### 5.3 Debug obbligatori
 
 - Forward/backward su batch sintetico (CPU e acceleratore se disponibile), test di device/dtype.
-- Overfit su 64 finestre train fisse, senza dropout/weight decay per debug, curva deve scendere nettamente; nessuna pretesa di zero loss se task ambiguo.
+- Sul generatore sintetico (§1.2) la loss deve scendere verso la pinball dell'oracolo e restare sotto quella della persistenza.
+- Overfit su 64 finestre train fisse, senza dropout/weight decay per debug, curva deve scendere nettamente; nessuna pretesa di zero loss se task ambiguo. Si può iniziare su 64 finestre sintetiche, ma il gate richiede finestre reali.
 - Smoke 2 epoche su 1000 finestre train, subset deterministico; output finiti, checkpoint/metriche e tempo misurati.
 - E1→E2→E2F su fit completo e validation, stessi seed/feature. La mediana residuale iniziale uguale a persistence. Confrontare modelli ma non scambiare una performance negativa per bug automaticamente.
 
@@ -264,7 +287,7 @@ Solo dopo G4 e se tempo disponibile. Ordine consigliato: capacità single-scale 
 
 ## 8. Fase 6 — Freeze, refit, ensemble e calibrazione (gate G6)
 
-Selezione modello su pinball spaziale macro raw, controllo temporale con tolleranza prefissata (Experiments §2). Congelare architettura, iperparametri, feature, split, criterio, numero seed e decisione su E10a/b prima dei test. Due scelte esplicite di refit: (A) riusare fit e checkpoint selezionati; (B) refit sui 71 tile non riservati alla calibrazione e tutti i periodi ammessi, usando numero epoche prefissato (mediana delle best epoch dei seed di tuning, almeno 1) e scaler rifatto sui dati di refit. **Default proposto B**, applicato a tutti i modelli finali che richiedono fit, incluse baseline; niente selezione su spatial/temporal val dopo refit. Conservare 13 tile calibration mai usati per pesi/scaler/early stopping. Se cambia release, ricongelare l'intero protocollo prima di refit. Il confronto di validation rimane quello sui vecchi fit, non su refit che ha già visto tali aree.
+Selezione modello su pinball spaziale macro raw, controllo temporale con tolleranza prefissata (Experiments §2). Congelare architettura, iperparametri, feature, split, criterio, numero seed e decisione su E10a/b prima dei test. Due scelte esplicite di refit: (A) riusare fit e checkpoint selezionati; (B) refit sui 71 tile non riservati alla calibrazione e tutti i periodi ammessi, usando numero epoche prefissato (mediana delle best epoch dei seed di tuning, almeno 1) e scaler rifatto sui dati di refit. **Default proposto B**, applicato a tutti i modelli finali che richiedono fit, incluse baseline; niente selezione su spatial/temporal val dopo refit. Se il tempo macchina misurato non basta per il refit di tutti i seed, scegliere A prima del freeze, applicarla a tutti i modelli e dichiararla. Conservare 13 tile calibration mai usati per pesi/scaler/early stopping. Se cambia release, ricongelare l'intero protocollo prima di refit. Il confronto di validation rimane quello sui vecchi fit, non su refit che ha già visto tali aree.
 
 E10a: 5 seed predefiniti, predizioni raw per sample_id e medesime query; verificarne l'allineamento prima della media dei quantili. Non mediare checkpoint o livelli non corrispondenti. E10b: CQR sui soli tile calibration dopo ensemble; score per indice/passo, finite-sample correction, ordine verificato, coefficienti e n salvati. CQR non è tuning fino a 80%; non utilizzare calibration per scegliere architettura, seed, lambda o configurazione. Se si vuole validare la calibrazione prima dei test, definire un protocollo interno indipendente *prima* del freeze; la coverage sul calibration set usato per stimare s è descrittiva, non indipendente. Scelta di riportare raw+ensemble+CQR già dichiarata, nessun cherry-picking. Se n insufficiente o correzione non finita, riportare variante non disponibile per cella.
 
@@ -272,7 +295,7 @@ E10a: 5 seed predefiniti, predizioni raw per sample_id e medesime query; verific
 
 ## 9. Fase 7 — Valutazione finale e risultati (gate G7)
 
-`evaluate.py` unico entrypoint autorizzato a caricare split ufficiali. Legge manifest congelato; confronta feature schema e versione release; non contiene `.fit()` o `.backward()`; `model.eval()`; applica scaler di ciascun modello; restituisce predizioni raw per sample_id e posizioni richieste. `predictions.parquet` o `.npz` con `sample_id`, date, y_raw, y_valid, last_raw, q10/q50/q90, indice/passo; formato e versione dichiarati; evitare duplicati di chiave senza deduplicare finestre reali. Metriche aggregabili via script comune. Eseguire benchmark persistenza, LightGBM, miglior modello singolo, ensemble e CQR previsti, e riferimento dei docenti se disponibile e comparabile (non usare pesi esterni senza autorizzazione). Eseguire ID/OOD-S/OOD-T una volta per configurazione congelata; se bug tecnico, documentare motivazione e invalidare/ripetere l'intero risultato senza tuning. Hidden test: comando predict riusabile senza labels; non assumere disponibilità date clear-sky non esplicitamente fornite.
+`evaluate.py` unico entrypoint autorizzato a caricare split ufficiali. Legge manifest congelato; confronta feature schema e versione release; rifiuta fake e run `synthetic`; non contiene `.fit()` o `.backward()`; `model.eval()`; applica scaler di ciascun modello; restituisce predizioni raw per sample_id e posizioni richieste. `predictions.parquet` o `.npz` con `sample_id`, date, y_raw, y_valid, last_raw, q10/q50/q90, indice/passo; formato e versione dichiarati; evitare duplicati di chiave senza deduplicare finestre reali. Metriche aggregabili via script comune. Eseguire benchmark persistenza, LightGBM, miglior modello singolo, ensemble e CQR previsti, e riferimento dei docenti se disponibile e comparabile (non usare pesi esterni senza autorizzazione). Eseguire ID/OOD-S/OOD-T una volta per configurazione congelata; se bug tecnico, documentare motivazione e invalidare/ripetere l'intero risultato senza tuning. Hidden test: comando predict riusabile senza labels; non assumere disponibilità date clear-sky non esplicitamente fornite.
 
 Grafici: tabella per split×indice con metriche ufficiali; pinball/RMSE/coverage per lead time effettivo (bin predefiniti), step, area e stagione; ampiezza intervalli; curve di training; attenzione media per horizon (descrittiva), esempi selezionati con regola predefinita, non solo successi; ablation media±std seed, parametri e tempo. Analisi climatica solo dove label disponibili, non usata in train; OOD-S `unknown` secondo il piano. Conservare test raw con accesso limitato e non riutilizzarli per un nuovo ciclo di ricerca.
 
@@ -280,24 +303,35 @@ Grafici: tabella per split×indice con metriche ufficiali; pinball/RMSE/coverage
 
 ## 10. Fase 8 — Consegna (gate G8)
 
-README principale: task, struttura, setup, download/posizionamento dati, comandi audit/split/scale/train/evaluate, mapping output, config finale, risultati veri, caveat e fonti. `requirements.txt` con versioni verificate; repository senza dati o segreti; script end-to-end e README provati da un altro membro. Includere documenti architettura/roadmap/esperimenti. PPTX 12 minuti (requisito slide), gruppo invariato, progetto 25% del voto; deadline da confermare. Scaletta proposta: 1 min task, 1.5 dati/protocollo, 1 baseline, 3 architettura, 2.5 ablation, 2 risultati/incertezza, 1 conclusioni. Slide backup: shape, causalità, limiti CQR e confronto capacità. Nessuna affermazione di novità/performance non verificata.
+README, PPTX e orale sono lavoro comune del gruppo, non divisi per ruolo ([Divisione del lavoro §9](DIVISIONE_LAVORO_APPRENDIMENTO.md)). README principale: task, struttura, setup, download/posizionamento dati, comandi audit/split/scale/train/evaluate, mapping output, config finale, risultati veri, caveat e fonti. `requirements.txt` con versioni verificate; repository senza dati o segreti; script end-to-end e README provati insieme da un clone pulito. Includere documenti architettura/roadmap/esperimenti/divisione del lavoro. PPTX 12 minuti (requisito slide), gruppo invariato, progetto 25% del voto; deadline da confermare. Scaletta per argomento, da decidere insieme: 1 min task, 1.5 dati/protocollo, 1 baseline, 3 architettura, 2.5 ablation, 2 risultati/incertezza, 1 conclusioni. Ognuno deve saper rispondere su qualunque parte. Slide backup: shape, causalità, limiti CQR e confronto capacità. Nessuna affermazione di novità/performance non verificata.
 
 ## 11. Divisione del lavoro e milestones
 
-| Responsabile (ruoli da assegnare) | Compiti | Consegna agli altri |
+Il dettaglio (ore, settimane, fake, prestiti, teach-back) è in [Divisione del lavoro](DIVISIONE_LAVORO_APPRENDIMENTO.md); questa sezione ne riassume l'effetto sulla roadmap. Si dividono solo programmazione e valutazione; README, PPTX, orale, riunioni e domande ai docenti sono lavoro comune. Ogni area ha un **owner** che ne revisiona tutto il codice, ma alcuni moduli sono scritti da colleghi in **prestito**, così ognuno lavora su tutte e tre le aree.
+
+| Owner (ruoli da assegnare) | Moduli scritti dall'owner | Moduli dell'area scritti da altri | Prestiti dell'owner in altre aree |
+|---|---|---|---|
+| A — Dati | `schema`, `audit`, `split`, `dataset`, `collate`, `features` (aggregati, indici sparsi), ambiente e artefatti di refit | `scaling` (C), fake F-DATA (B) | MLP E1/E2/E2F (`mlp.py`); bootstrap e analisi per tile; fake F-EVAL |
+| B — Modelli/training | `quantile_head`, `losses`, `train`, `predict`, `gru` (E3), `pyramid`, `attention`, `agromixer`, `factory` | MLP E1/E2/E2F (A), E4a/E4b dual pathway (C), fake F-MODEL (C) | analisi dell'attenzione, per anticipo e grafici finali; fake F-DATA |
+| C — Metriche/esperimenti | `metrics`, `baselines` (E0a/E0b), `report`, `calibrate` (ensemble, CQR), `evaluate` | bootstrap e analisi per tile (A), grafici finali (B), fake F-EVAL (A) | `scaling`; E4a/E4b; fake F-MODEL; E5c dalla riserva se E5 vince |
+
+Sviluppo parallelo da subito: dopo la riunione sul contratto (§1.2) ognuno lavora contro i fake e li sostituisce con i moduli reali quando passano i test di contratto. Restano dipendenze vere solo per i risultati (numeri dell'ablation, freeze, refit, test finali). Ogni PR ha un revisore di un'area diversa da quella dell'autore, e l'owner dell'area revisiona sempre; chi scrive un modulo non è l'unico a testarlo. Il pooling 1/3/7 lo scrive B e lo revisiona A. Nessun merge di moduli che cambiano schema o contratto senza aggiornare doc e test.
+
+Milestones relative, non promesse temporali:
+
+| Settimana | Gate | Contenuto |
 |---|---|---|
-| A — Dati | schema/audit/split/scaler/dataset/collate, test leakage | batch reale + contratto, manifest, scaler, fixtures |
-| B — Modelli/training | head, MLP, GRU, pyramid, attention, loop, checkpoint | factory e training CLI, config E1–E6, test |
-| C — Metriche/esperimenti | metriche/baseline/report, CQR, grafici | evaluator comune, config E0a/E0b, script report e calibrazione |
+| 1 | G0, G1 parziale | contratto e fake; ambiente e `.gitignore`; audit, manifest e split provvisori; caricatore minimo e snapshot reale v0; testa e loss, metriche e E0a sviluppati sui fake |
+| 2 | G1, G2, inizio G3 | overfit, smoke ed E0a sullo snapshot reale; dataset, collate, scaler e aggregati completi; E0a/E0b sulle validazioni; loop e checkpoint |
+| 3 | G3, G4 (+ G5 se resta capacità) | E1/E2/E2F, E3–E6 con test di causalità; seed 42 e repliche 43/44; report, ensemble, CQR e bootstrap collaudati sui fake |
+| 4 | G6, G7; G8 in comune | freeze, refit, ensemble e CQR, test autorizzati, analisi e grafici; README, PPTX e orale insieme |
 
-Sviluppo parallelo dopo G0: B usa tensori sintetici del contratto, C fixture numeriche; A valida i dati reali. Prima integrazione dopo G1/G2. Review incrociata (A verifica input di B; B verifica scaler/loss; C verifica metriche e split); chi scrive un modulo non è l'unico a testarlo. Nessun merge di moduli che cambiano schema senza aggiornare doc e test.
-
-Milestones relative, non promesse temporali: settimana 1 G0–G2; settimana 2 G3 e GRU singola; settimana 3 G4 e se possibile G5; settimana 4 G6–G8. Adeguare alle disponibilità del gruppo e ai tempi misurati nello smoke; se budget limitato rinunciare a varianti, non a test e riproducibilità. Il piano precedente suggeriva fine corso come deadline approssimativa; verificare annuncio ufficiale.
+Adeguare alle disponibilità del gruppo e ai tempi misurati nello smoke; se budget limitato rinunciare a varianti, non a test e riproducibilità. Il piano precedente suggeriva fine corso come deadline approssimativa; verificare annuncio ufficiale.
 
 ## 12. Definition of Done generale
 
 - [ ] Protocollo versionato e chiarimenti esterni tracciati.
-- [ ] Unica pipeline dati e metriche verificata con test sintetici e train reale.
+- [ ] Unica pipeline dati e metriche verificata con test sintetici e train reale; i fake restano solo come fixture/oracoli e nessun risultato proviene da run `synthetic`.
 - [ ] Modello riproducibile senza informazioni future indebite e senza usare test nel tuning.
 - [ ] Confronti E0a/E0b/E1–E6 (incluso E2F) con seed e risultati documentati (o motivo esplicito del mancato completamento).
 - [ ] Freeze prima di test, calibration riservata, risultati e limiti CQR dichiarati.
