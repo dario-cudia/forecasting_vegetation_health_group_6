@@ -1,6 +1,6 @@
 # AgroMixer — Roadmap operativa di implementazione
 
-**Versione:** 2.1 · 3 dicembre 2026 · piano di sviluppo (2.1: allineata alla divisione del lavoro rev. 3)  
+**Versione:** 2.2 · 6 dicembre 2026 · piano di sviluppo (2.1: allineata alla divisione del lavoro rev. 3; 2.2: split interno opzione a)  
 **Documenti complementari:** [Specifica architetturale](AGROMIXER_ARCHITECTURE.md) · [Protocollo esperimenti](AGROMIXER_EXPERIMENTS.md) · [Divisione del lavoro](DIVISIONE_LAVORO_APPRENDIMENTO.md)
 
 ## 0. Obiettivo e regole di lavoro
@@ -143,7 +143,7 @@ Il primo giorno il gruppo scrive insieme `src/contracts.py`: chiavi e shape del 
 Scrivere in `docs/protocol_decisions.md` domande, risposte con data e modifiche di config. L'email di chiarimenti dei docenti (registrata il 06/12/2026) ha risolto:
 
 - **Release e conteggi.** Il train va filtrato sui 31 tile con almeno il 60% di terreno coltivabile (`train_tiles_crop60.txt`): 55.298 finestre, contro le 55.338 delle slide. Il 2020 non è un problema. I test non si filtrano.
-- **Validazione dei docenti.** Il 20% delle finestre filtrate, usato per early stopping e iperparametri. Le nostre opzioni di split sono in §3.2.
+- **Validazione dei docenti.** Il 20% delle finestre filtrate, usato per early stopping e iperparametri. Il nostro split interno è l'opzione (a), scelta il 06/12/2026 (§3.2).
 - **Split ID.** `val_chopped_multi_output_clear_sky` è lo split ID delle slide, non la validazione interna.
 - **Metriche.** Script ufficiale `metrics.py`: MASE per indice contro la persistenza dell'ultimo valore valido, pinball come media sui quantili, CRPS trapezoidale ×2. Niente Winkler Score.
 - **Test nascosto.** Stesso formato degli altri split, con `target` e `target_mask`; aree come celle di latitudine. Le posizioni dei target saranno quindi disponibili come negli altri split.
@@ -165,11 +165,11 @@ paths:
   runs: runs
 split:
   tile_list: splits/train_tiles_crop60.txt   # filtro crop >= 60%, solo train
-  option: a                         # a | b | c (§3.2); da congelare prima delle run
+  option: a                         # scelta del gruppo il 06/12/2026 (§3.2), congelata
   seed: 42
-  quotas: {fit: 0.70, val: 0.20, cal: 0.10}   # a; c: {fit: 0.80, val: 0.20}; b: {fit: 0.80, val: 0.20} per finestra
-  force_fit_min_share: 0.10         # a, c: tile con >= 10% delle finestre sempre nel fit
-  temporal_cutoff: '2019-06-01'     # a, c; non usato in b
+  quotas: {fit: 0.70, val: 0.20, cal: 0.10}
+  force_fit_min_share: 0.10         # tile con >= 10% delle finestre sempre nel fit
+  temporal_cutoff: '2019-06-01'
   temporal_policy: strict_nonoverlap
 preprocessing:
   weather_scaler: standardization_arcsinh
@@ -220,19 +220,15 @@ Output `manifest.json`: versione schema, cartella, lista file/hash SHA-256, nume
 
 ### 3.2 Split interno sui 31 tile filtrati
 
-Prima si filtra il train con `splits/train_tiles_crop60.txt` (55.298 finestre). Poi si applica una delle tre opzioni descritte con conteggi e liste in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2. L'opzione si sceglie e si registra prima di qualsiasi run e non si cambia dopo aver visto le metriche.
+Prima si filtra il train con `splits/train_tiles_crop60.txt` (55.298 finestre). Poi si applica l'**opzione (a)**, scelta dal gruppo il 06/12/2026 e registrata in `docs/protocol_decisions.md`: fit 13 tile, validazione spaziale 9 tile (12.200 finestre, 22%), calibrazione 9 tile (5.426, 10%). Conteggi e liste dei tile sono in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2. L'opzione non si cambia dopo aver visto le metriche. Le opzioni scartate (b, casuale per finestre; c, per tile senza calibrazione) e il motivo sono nello stesso punto del piano.
 
-- **(a) per tile, consigliata:** fit 13 tile, validazione spaziale 9 tile (12.200 finestre, 22%), calibrazione 9 tile (5.426, 10%).
-- **(b) casuale per finestre, come i docenti:** 80/20 con `default_rng(42).permutation(N)`; variante b′ per minicubo (CSV). Nessuna calibrazione separata.
-- **(c) per tile senza calibrazione:** fit 20 tile, validazione spaziale 11 tile (10.996, 20%).
-
-Algoritmo per (a) e (c): ordinare alfabeticamente i 31 tile, permutarli con `numpy.random.default_rng(42).permutation(31)`, mettere nel fit i tile con almeno il 10% delle finestre (`29SND`, `31TBF`, `29TQF`). Assegnare gli altri, nell'ordine della permutazione, al gruppo con massimo deficit relativo `(quota·N − assegnate)/(quota·N)`; a parità vince fit, poi val, poi cal. Un test riproduce le liste di PIANO_AZIONE. Dentro i tile di fit:
+Algoritmo: ordinare alfabeticamente i 31 tile, permutarli con `numpy.random.default_rng(42).permutation(31)`, mettere nel fit i tile con almeno il 10% delle finestre (`29SND`, `31TBF`, `29TQF`). Assegnare gli altri, nell'ordine della permutazione, al gruppo con massimo deficit relativo `(quota·N − assegnate)/(quota·N)`; a parità vince fit, poi val, poi cal. Un test riproduce le liste di PIANO_AZIONE. Dentro i tile di fit:
 
 - fit: ultimo giorno di future/ultimo target < 2019-06-01;
 - temporal validation: primo giorno di history ≥ 2019-06-01 (policy rigorosa senza condivisione dei giorni delle finestre; include 2020); tutto il target successivo;
 - finestre che attraversano il cutoff escluse dal tuning; spatial validation/calibration usano tutti gli anni disponibili dei rispettivi tile.
 
-La policy `strict_nonoverlap` elimina anche le finestre con origine prima del cutoff o history sovrapposta. Se il gruppo preferisce un protocollo rolling-origin meno restrittivo, documentarlo e congelarlo **prima** dei risultati. I tile di fit e temporal val coincidono per definizione; sono le finestre/date a essere disgiunte. `splits.json` contiene opzione, liste tile, sample_id per subset, esclusi e motivazione, cutoff, seed, hash della lista dei tile e del manifest. Assert: solo tile della lista, disgiunzione tile fra i gruppi (a, c), disgiunzione sample_id (tutte), disgiunzione per CSV (b′), policy temporale.
+La policy `strict_nonoverlap` elimina anche le finestre con origine prima del cutoff o history sovrapposta. Se il gruppo preferisce un protocollo rolling-origin meno restrittivo, documentarlo e congelarlo **prima** dei risultati. I tile di fit e temporal val coincidono per definizione; sono le finestre/date a essere disgiunte. `splits.json` contiene opzione, liste tile, sample_id per subset, esclusi e motivazione, cutoff, seed, hash della lista dei tile e del manifest. Assert: solo tile della lista, disgiunzione dei tile fra fit, validazione spaziale e calibrazione, disgiunzione dei sample_id, policy temporale.
 
 ### 3.3 Scaler
 
@@ -305,9 +301,9 @@ Solo dopo G4 e se tempo disponibile. Ordine consigliato: capacità single-scale 
 
 ## 8. Fase 6 — Freeze, refit, ensemble e calibrazione (gate G6)
 
-Selezione modello su pinball spaziale macro raw, controllo temporale con tolleranza prefissata (Experiments §2). Congelare architettura, iperparametri, feature, split, criterio, numero seed e decisione su E10a/b prima dei test. Due scelte esplicite di refit: (A) riusare fit e checkpoint selezionati; (B) refit su tutte le finestre filtrate non riservate alla calibrazione (22 tile e 49.872 finestre in opzione a; tutte le 55.298 in b e c), tutti i periodi ammessi, usando numero epoche prefissato (mediana delle best epoch dei seed di tuning, almeno 1) e scaler rifatto sui dati di refit. **Default proposto B**, applicato a tutti i modelli finali che richiedono fit, incluse baseline; niente selezione su spatial/temporal val dopo refit. Se il tempo macchina misurato non basta per il refit di tutti i seed, scegliere A prima del freeze, applicarla a tutti i modelli e dichiararla. In opzione (a) conservare i 9 tile calibration mai usati per pesi/scaler/early stopping; in (b) e (c) la CQR usa la validazione interna e la sua copertura va dichiarata ottimistica. Se cambia release, ricongelare l'intero protocollo prima di refit. Il confronto di validation rimane quello sui vecchi fit, non su refit che ha già visto tali aree.
+Selezione modello su pinball spaziale macro raw, controllo temporale con tolleranza prefissata (Experiments §2). Congelare architettura, iperparametri, feature, split, criterio, numero seed e decisione su E10a/b prima dei test. Due scelte esplicite di refit: (A) riusare fit e checkpoint selezionati; (B) refit su tutte le finestre filtrate non riservate alla calibrazione (22 tile e 49.872 finestre, opzione a), tutti i periodi ammessi, usando numero epoche prefissato (mediana delle best epoch dei seed di tuning, almeno 1) e scaler rifatto sui dati di refit. **Default proposto B**, applicato a tutti i modelli finali che richiedono fit, incluse baseline; niente selezione su spatial/temporal val dopo refit. Se il tempo macchina misurato non basta per il refit di tutti i seed, scegliere A prima del freeze, applicarla a tutti i modelli e dichiararla. Conservare i 9 tile calibration mai usati per pesi/scaler/early stopping. Se cambia release, ricongelare l'intero protocollo prima di refit. Il confronto di validation rimane quello sui vecchi fit, non su refit che ha già visto tali aree.
 
-E10a: 5 seed predefiniti, predizioni raw per sample_id e medesime query; verificarne l'allineamento prima della media dei quantili. Non mediare checkpoint o livelli non corrispondenti. E10b: CQR sul set di calibrazione dell'opzione scelta, dopo ensemble; score per indice/passo, finite-sample correction, ordine verificato, coefficienti e n salvati. CQR non è tuning fino a 80%; non utilizzare calibration per scegliere architettura, seed, lambda o configurazione. Se si vuole validare la calibrazione prima dei test, definire un protocollo interno indipendente *prima* del freeze; la coverage sul calibration set usato per stimare s è descrittiva, non indipendente. Scelta di riportare raw+ensemble+CQR già dichiarata, nessun cherry-picking. Se n insufficiente o correzione non finita, riportare variante non disponibile per cella.
+E10a: 5 seed predefiniti, predizioni raw per sample_id e medesime query; verificarne l'allineamento prima della media dei quantili. Non mediare checkpoint o livelli non corrispondenti. E10b: CQR sui 9 tile di calibrazione, dopo ensemble; score per indice/passo, finite-sample correction, ordine verificato, coefficienti e n salvati. CQR non è tuning fino a 80%; non utilizzare calibration per scegliere architettura, seed, lambda o configurazione. Se si vuole validare la calibrazione prima dei test, definire un protocollo interno indipendente *prima* del freeze; la coverage sul calibration set usato per stimare s è descrittiva, non indipendente. Scelta di riportare raw+ensemble+CQR già dichiarata, nessun cherry-picking. Se n insufficiente o correzione non finita, riportare variante non disponibile per cella.
 
 **Gate G6:** manifest finale con commit/tag, hash scaler e split, checkpoint per seed, baseline finali, coefficienti, versione metrica, flag feature, protocollo docenti, data freeze. Modello in inferenza non può ricalcolare statistiche. Test ordinamento e reload. Nessun test ufficiale ancora usato per scegliere.
 
@@ -339,7 +335,7 @@ Milestones relative, non promesse temporali:
 
 | Settimana | Gate | Contenuto |
 |---|---|---|
-| 1 | G0, G1 parziale | contratto e fake; ambiente e `.gitignore`; audit, filtro dei 31 tile, manifest e split dell'opzione scelta; caricatore minimo e snapshot reale v0; testa e loss, metriche e E0a sviluppati sui fake |
+| 1 | G0, G1 parziale | contratto e fake; ambiente e `.gitignore`; audit, filtro dei 31 tile, manifest e split (opzione a); caricatore minimo e snapshot reale v0; testa e loss, metriche e E0a sviluppati sui fake |
 | 2 | G1, G2, inizio G3 | overfit, smoke ed E0a sullo snapshot reale; dataset, collate, scaler e aggregati completi; E0a/E0b sulle validazioni; loop e checkpoint |
 | 3 | G3, G4 (+ G5 se resta capacità) | E1/E2/E2F, E3–E6 con test di causalità; seed 42 e repliche 43/44; report, ensemble, CQR e bootstrap collaudati sui fake |
 | 4 | G6, G7; G8 in comune | freeze, refit, ensemble e CQR, test autorizzati, analisi e grafici; README, PPTX e orale insieme |

@@ -1,6 +1,6 @@
 # AgroMixer — Divisione del lavoro orientata all'apprendimento
 
-**Revisione 4 · 6 dicembre 2026 · proposta da discutere nel gruppo**
+**Revisione 4 · 6 dicembre 2026 · proposta da discutere nel gruppo** · *Aggiornamento 06/12/2026: split interno deciso, opzione (a).*
 **Novità della revisione 4:** recepisce l'email dei docenti, cioè il filtro sui 31 tile, lo script ufficiale delle metriche e il formato del test nascosto. Cambiano tre pacchetti e il totale resta di 47 ore a testa (§10.1).
 **Sostituisce, se approvata:** `Proposta_divisione_lavoro_AgroMixer_v2.pdf` e la sezione "Divisione del lavoro" di [PIANO_AZIONE.md](../PIANO_AZIONE.md) e di [Roadmap §11](AGROMIXER_ROADMAP.md).
 **Non cambia:** architettura, protocollo, esperimenti e gate restano quelli di [Architettura](AGROMIXER_ARCHITECTURE.md), [Roadmap](AGROMIXER_ROADMAP.md) ed [Esperimenti](AGROMIXER_EXPERIMENTS.md).
@@ -105,7 +105,7 @@ Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR): `ru
 | **F-EVAL.2** predizioni finte di 5 seed + calibrazione | `tests/fixtures/fake_predictions/` | A | C (ensemble, CQR), A (bootstrap), B (grafici) | predizioni vere | sett. 3–4 |
 | **Snapshot reale v0**: circa 1.000 finestre reali dei soli tile di fit, prodotte dal caricatore minimo con `IdentityScaler` | `runs/snapshots/real_v0/` (fuori da git, archivio condiviso) | A | B (overfit e smoke su dati reali), C (E0a su dati reali) | dataset completo con scaler di C | fine sett. 2 |
 
-Lo snapshot reale non è un fake: contiene dati veri. Serve solo per debug, overfit e smoke, e nessun suo numero entra nelle tabelle. Prende finestre solo dai tile di fit, così non tocca validazione, calibrazione o test. Con l'opzione (b) di split non esistono tile di fit: lo snapshot prende allora finestre dal solo fit casuale, dopo che A ha congelato lo split.
+Lo snapshot reale non è un fake: contiene dati veri. Serve solo per debug, overfit e smoke, e nessun suo numero entra nelle tabelle. Prende finestre solo dai 13 tile di fit dell'opzione (a), così non tocca validazione, calibrazione o test.
 
 ### 3.1 Il generatore sintetico ha un segnale noto
 
@@ -161,7 +161,7 @@ Prima dell'orale ognuno deve poter spiegare tutti i punti. Ogni punto si spunta 
 |---|---|---|
 | Dati | Perché `future_noise`, le nubi future e gli scaler dei test sono leakage | A |
 | Dati | Maschere `True` = mancante, zero-fill dopo la normalizzazione, padding in coda | A |
-| Dati | Filtro sui 31 tile con crop ≥ 60%, opzione di split scelta fra (a), (b) e (c) e perché; cutoff `strict_nonoverlap` al 01/06/2019 | A |
+| Dati | Filtro sui 31 tile con crop ≥ 60%, perché abbiamo scelto l'opzione di split (a) e non (b) o (c); cutoff `strict_nonoverlap` al 01/06/2019 | A |
 | Dati | Scaler stimato solo sul fit; differenza fra scaler meteo, indici e target | A |
 | Dati | `query_idx`, `horizon_days` e perché `future_start` non va usato | A |
 | Modelli | Pinball loss e quantili ordinati con softplus | B |
@@ -180,7 +180,7 @@ Prima dell'orale ognuno deve poter spiegare tutti i punti. Ogni punto si spunta 
 
 | Pacchetto | Tipo | Ore | Sett. |
 |---|---|---:|---|
-| Release, audit, manifest, filtro dei 31 tile e split secondo l'opzione scelta | proprio | 10 | 1–2 |
+| Release, audit, manifest, filtro dei 31 tile e split (opzione a) | proprio | 10 | 1–2 |
 | Dataset, maschere, query e collate (incluso `IdentityScaler` e snapshot reale v0) | proprio | 9 | 1–2 |
 | Aggregati causali (136 colonne) e indici sparsi per E3 | proprio | 5 | 2 |
 | Ambiente, `requirements.txt`, `.gitignore`, archivio condiviso, repliche e artefatti del refit | proprio | 7 | 1, 3 |
@@ -240,7 +240,7 @@ La settimana 4 è volutamente più leggera: lascia spazio al lavoro comune su RE
 | Ore | A | Ore | B | Ore | C |
 |---:|---|---:|---|---:|---|
 | 4 | Ambiente, `requirements.txt` provvisorio, `.gitignore`, rimozione di `DATA/` e `.DS_Store` dall'indice git, archivio condiviso per `runs/` | 3 | **F-DATA**: generatore sintetico con segnale noto, mini-NPZ, aggregati finti | 2 | **F-MODEL**: `DummyPersistence`, run finta |
-| 9 | Inventario NPZ/JSON (2), manifest, filtro dei 31 tile e split dell'opzione scelta (4), controlli su schema, date e ID disgiunti (3) | 4 | Testa a quantili e pinball loss, provate su F-DATA | 4 | Copia invariata di `metrics.py` in `src/official_metrics.py` e wrapper sulla tabella delle predizioni (2), fixture di Esperimenti §3.1 confrontate con lo script e test MASE = 1 per E0a (2) |
+| 9 | Inventario NPZ/JSON (2), manifest, filtro dei 31 tile e split dell'opzione (a) (4), controlli su schema, date e ID disgiunti (3) | 4 | Testa a quantili e pinball loss, provate su F-DATA | 4 | Copia invariata di `metrics.py` in `src/official_metrics.py` e wrapper sulla tabella delle predizioni (2), fixture di Esperimenti §3.1 confrontate con lo script e test MASE = 1 per E0a (2) |
 | 1 | **F-EVAL.2**: predizioni finte di 5 seed | 3 | Scheletro del training loop su F-DATA, con la metrica di selezione presa dallo script ufficiale | 3 | Persistenza E0a su F-DATA: quantili dei residui, mediana = last |
 | | | | | 2 | **Formato del test nascosto**: mini-tile con nome a cella di latitudine e `target_mask` parziale; il valutatore li legge senza errori. Si controllano solo formato e shape |
 | 4 | **Caricatore minimo e snapshot reale v0**: un tile di fit, maschere, date, padding, verifica delle query di `32TPS`; export di circa 1.000 finestre dei tile di fit | | | | |
@@ -249,7 +249,7 @@ A è più carico in settimana 1 di proposito: lo snapshot reale toglie a B e C l
 
 **Ordine di pubblicazione di B:** testa a quantili e pinball loss entro metà settimana, scheletro del loop entro fine settimana. Sono i due moduli da cui dipende il prestito di A.
 
-**Prima di iniziare la settimana:** il gruppo sceglie l'opzione di split (a), (b) o (c) di [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2, e la registra in `docs/protocol_decisions.md`.
+**Prima di iniziare la settimana:** fatto. Il gruppo ha scelto l'opzione di split (a) il 06/12/2026 ([PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2), registrata in `docs/protocol_decisions.md`.
 
 **A fine settimana:** contratto testato su tutti i fake. Snapshot reale v0 nell'archivio condiviso. B mostra un training che scende verso l'oracolo sul sintetico. C mostra che il wrapper coincide con lo script ufficiale e il report sulla run finta. A consegna manifest e split congelati.
 
@@ -359,7 +359,7 @@ Per l'orale vale una sola regola: ognuno deve saper rispondere su qualunque part
 1. Dove girano le run (GPU locale, Colab, altro) e quale archivio condiviso usare per `runs/`.
 2. Se riscrivere lo storico git per togliere i ~1 GB di `DATA/`. È irreversibile e richiede un nuovo clone per tutti. In alternativa basta toglierli dall'indice e accettare lo storico pesante.
 3. Chi è A, chi è B e chi è C.
-4. Quale opzione di split interno usare: (a), (b) o (c), descritte in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2. Va deciso prima della settimana 1, perché cambia lo split di A, lo snapshot reale e il set della CQR di C.
+4. ~~Quale opzione di split interno usare: (a), (b) o (c).~~ **Deciso il 06/12/2026: opzione (a)**, con 13 tile di fit, 9 di validazione spaziale e 9 di calibrazione ([PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2).
 
 ### 10.1 Cosa cambia nella revisione 4
 
