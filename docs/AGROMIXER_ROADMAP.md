@@ -46,7 +46,7 @@ repo/
 ├── src/
 │   ├── __init__.py
 │   ├── config.py
-│   ├── contracts.py                  # Batch, QuantileModel, TargetScaler, check_batch, check_predictions
+│   ├── contracts.py                  # Batch, QuantileModel, TargetScaler, check_batch, check_model_output, check_predictions, gather_days
 │   ├── reproducibility.py
 │   ├── fakes/                        # sostituti per sviluppo e test (§1.2), mai nei risultati
 │   │   ├── synthetic.py              # batch sintetici con segnale noto, aggregati finti
@@ -128,7 +128,7 @@ Ultimi tre comandi solo dopo il freeze e l'autorizzazione del protocollo. `predi
 
 ### 1.2 Contratto comune e fake
 
-Il primo giorno il gruppo scrive insieme `src/contracts.py`: chiavi e shape del batch (Architecture §2.4), firma `forward` con uscita `B×R×3×3`, interfaccia dello scaler, funzione comune `gather_days` per i modelli ricorrenti e schema della tabella delle predizioni (`run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`). Ogni dipendenza fra persone è coperta da un fake con la stessa interfaccia, così nessuno aspetta il modulo di un collega per scrivere e provare il proprio codice. Catalogo, autori e date di sostituzione sono in [Divisione del lavoro §3](DIVISIONE_LAVORO_APPRENDIMENTO.md).
+`src/contracts.py` fissa chiavi e shape del batch (Architecture §2.4), firma `forward` con uscita `B×R×3×3`, interfaccia dello scaler, funzione comune `gather_days` per i modelli ricorrenti, schema della tabella delle predizioni (`run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`) e i controlli `check_batch`, `check_model_output`, `check_predictions`. Una bozza con i test (`tests/test_contracts.py`) è stata scritta da C il 06/12/2026 e va approvata nella riunione iniziale; sintesi in [Divisione del lavoro §2](DIVISIONE_LAVORO_APPRENDIMENTO.md). Ogni dipendenza fra persone è coperta da un fake con la stessa interfaccia, così nessuno aspetta il modulo di un collega per scrivere e provare il proprio codice. Catalogo, autori e date di sostituzione sono in [Divisione del lavoro §3](DIVISIONE_LAVORO_APPRENDIMENTO.md).
 
 - Il generatore sintetico ha un segnale noto (il target dipende dalla pioggia media degli ultimi 7 giorni e dalla temperatura media degli ultimi 3, fino al giorno della query) e il meteo dopo la query non influenza il target. Pinball della persistenza e dell'oracolo sono note: servono a verificare training e causalità, non sono evidenza scientifica.
 - I mini-tile in `tests/fixtures/mini_tile/` hanno il formato NPZ/JSON reale ma sono generati da script, non copiati dai dati. Permettono di eseguire i test senza `DATA/`.
@@ -233,7 +233,7 @@ La policy `strict_nonoverlap` elimina anche le finestre con origine prima del cu
 
 ### 3.3 Scaler
 
-`fit_scaler(fit_samples) -> ScalerState`: statistiche popolazione su valori validi raw, meteo storico 8 colonne, 3 indici storici, 3 target. Usare accumulo float64 (Welford/merge batch); usare lo stesso scaler meteo per storia e futuro; nessuna statistica da padding, imputation, validation o test. Implementare trasformazioni selettive come Architecture §2.2. Feature temporali e flag invariati. Salvare JSON atomico con `mean`, `var`, `count`, nomi, tipo trasformazione, eps, split hash. `inverse_targets(pred)` accetta asse indice `-2` con quantili e `-1` senza; evitare broadcasting accidentale. Test: round-trip, var=0, valori estremi, broadcast, nessun fit su altri subset, stesso input produce stesso output indipendentemente dal subset.
+`fit_scaler(fit_samples) -> ScalerState`: statistiche popolazione su valori validi raw, meteo storico 8 colonne, 3 indici storici, 3 target. Usare accumulo float64 (Welford/merge batch); usare lo stesso scaler meteo per storia e futuro; nessuna statistica da padding, imputation, validation o test. Implementare trasformazioni selettive come Architecture §2.2. Feature temporali e flag invariati. Salvare JSON atomico con `mean`, `var`, `count`, nomi, tipo trasformazione, eps, split hash. Due inverse distinte, come da `TargetScaler` in `src/contracts.py`: `inverse_targets(y)` con l'indice sull'ultimo asse (`...×3`) e `inverse_predictions(pred)` con l'indice sul penultimo (`...×3×Q`), per evitare broadcasting accidentale. Test: round-trip, var=0, valori estremi, broadcast, nessun fit su altri subset, stesso input produce stesso output indipendentemente dal subset.
 
 ### 3.4 Dataset, features e collate
 
