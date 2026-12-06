@@ -8,7 +8,7 @@ Allegati: [`train_tiles_crop60.txt`](../train_tiles_crop60.txt) (lista dei tile 
 
 | § | Risposta dei docenti | Conseguenza per il progetto | Configurazione |
 |---|---|---|---|
-| 1 | Il modello dei docenti è addestrato solo sulle aree con almeno il 60% di terreno coltivabile. Il 20% delle finestre filtrate è la validazione interna per early stopping e iperparametri. | Train filtrato sui 31 tile: 55.298 finestre, contro 55.338 nelle slide. Lo split 58/13/13 sugli 84 tile decade. Tre opzioni di split in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2; scelta (a), vedi sotto. | `split.tile_list`, `split.option` |
+| 1 | Il modello dei docenti è addestrato solo sulle aree con almeno il 60% di terreno coltivabile. Il 20% delle finestre filtrate è la validazione interna per early stopping e iperparametri. | Train filtrato sui 31 tile: 55.298 finestre, contro 55.338 nelle slide. Lo split 58/13/13 sugli 84 tile decade. Tre opzioni di split in [PIANO_AZIONE.md](PIANO_AZIONE.md), protocollo punto 2; scelta (a), vedi sotto. | `split.tile_list`, `split.option` |
 | 2 | I dati del 2020 per alcune aree non sono un problema. | Il 2020 resta nel train filtrato (777 finestre). | — |
 | 3 | `val_chopped_multi_output_clear_sky` è lo split ID delle slide, non la validazione interna. | Confermato: si usa solo nella valutazione finale. | — |
 | 4 | MASE per indice sullo stesso split, contro la persistenza dell'ultimo valore valido, ripetuto per i tre passi. Rapporto dei MAE su tutte le finestre e i passi validi. La persistenza ha MASE = 1. | MASE ufficiale per indice; quello per passo è solo diagnostica. Test: E0a ha MASE = 1. | `metrics.implementation: official` |
@@ -19,7 +19,7 @@ Allegati: [`train_tiles_crop60.txt`](../train_tiles_crop60.txt) (lista dei tile 
 
 | Decisione | Opzioni | Scelta | Data |
 |---|---|---|---|
-| Split interno | (a) per tile con calibrazione · (b) casuale per finestre, variante b′ per minicubo · (c) per tile senza calibrazione | **(a)**: 13 tile di fit (cutoff `strict_nonoverlap` al 01/06/2019), 9 di validazione spaziale, 9 di calibrazione; seed 42. Liste dei tile in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2 | 06/12/2026 |
+| Split interno | (a) per tile con calibrazione · (b) casuale per finestre, variante b′ per minicubo · (c) per tile senza calibrazione | **(a)**: 13 tile di fit (cutoff `strict_nonoverlap` al 01/06/2019), 9 di validazione spaziale, 9 di calibrazione; seed 42. Liste dei tile in [PIANO_AZIONE.md](PIANO_AZIONE.md), protocollo punto 2 | 06/12/2026 |
 
 **Motivazione della scelta (a).** La validazione spaziale su tile mai visti imita OOD-S e il test nascosto a celle di latitudine. I 9 tile di calibrazione, mai usati per pesi, scaler o selezione, rendono la CQR (E10b) indipendente. La (b) è stata scartata perché, con stride 4, finestre sovrapposte dello stesso minicubo finirebbero fra fit e validazione. La (c) è stata scartata perché la CQR si stimerebbe sulla validazione dell'early stopping.
 
