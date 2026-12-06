@@ -87,21 +87,23 @@ Padding esclusivamente in coda dopo avere concatenato history e future per campi
 
 ### 2.4 Contratto Dataset / modello
 
-B batch, L massimo `Th+Tf` nel batch, R numero giorni interrogati (3 per task). Dtype float32 per feature/target, bool per mask, long per indici; giorni interi raw conservati per analisi. Tutto l'input numerico al modello finito.
+B batch, L massimo `Th+Tf` nel batch, R numero giorni interrogati (3 per task). Dtype float32 per feature/target, bool per mask, long per indici e giorni interi. Tutto l'input numerico al modello finito. Il contratto eseguibile è `src/contracts.py` (`Batch`, `check_batch`): le chiavi sono esattamente quelle della tabella, e una chiave in più (per esempio `future_noise`) è un errore.
 
 | Chiave | Shape batch | Semantica |
 |---|---|---|
 | `veg` | B×18 | 9 valori standardizzati, 3 età scalate, 6 pendenze |
 | `last` | B×3 | ultimi indici standardizzati con scaler dei target |
 | `wx` | B×L×23 | 8 meteo, 6 Fourier, 8 missing flag, 1 is_future |
-| `wx_valid` | B×L | giorno reale |
-| `history_len`, `future_len` | B | lunghezze reali, solo indexing/collate, non feature |
-| `query_idx` | B×R | indici di lettura in L; non embedding |
-| `horizon_days` | B×R | distanza dall'ultima osservazione reale |
-| `y` | B×3×3 | target standardizzati, solo supervisione |
-| `y_valid` | B×3×3 | validità target |
-| `y_raw`, `last_raw` | B×3×3, B×3 | evaluation/persistence, non forward |
-| `sample_id`, `metadata` | lista B | split, area, row, CSV e timestamp, non forward |
+| `wx_valid` | B×L | giorno reale; padding solo in coda |
+| `history_len`, `future_len` | B | lunghezze reali, solo indexing/collate e controlli, non feature |
+| `query_idx` | B×R | indici di lettura in L, su giorni futuri reali, strettamente crescenti; non embedding |
+| `horizon_days` | B×R | giorni interi > 0 dall'ultima osservazione reale |
+| `y` | B×R×3 | target standardizzati, solo supervisione; NaN ammesso solo dove `y_valid` è falso |
+| `y_valid` | B×R×3 | validità target |
+| `y_raw`, `last_raw` | B×R×3, B×3 | evaluation/persistence in scala originale, non forward |
+| `sample_id` | lista B | `split/area/riga`, non forward |
+
+I metadati (CSV, timestamp, clima) non viaggiano nel batch: si recuperano dal `sample_id` quando servono per analisi o export.
 
 `wx[...,0:8]` = meteo; `8:14` = Fourier; `14:22` = mask missing; `22` = flag futuro (0 history, 1 future). Il core non usa lunghezza totale o metadati per produrre rappresentazioni. `query_idx` e `horizon_days` devono riferirsi alla stessa data. In modalità traiettoria giornaliera usare R variabile e query mask o un campione per volta; non aggiungere ordinali del target. Per i baseline congiunti E3 mantenere anche `veg_daily_sparse`, B×L×6 (3 valori standardizzati solo dove reali, 3 mask); futuro sempre non osservato, nessun target. Eventuali estensioni modificano soltanto i canali configurati, non l'ordine di output.
 

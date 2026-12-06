@@ -49,43 +49,44 @@ Quattro scelte rispetto alla rev. 2:
 
 ## 2. Il contratto comune (giorno 1)
 
-Tutti i fake e i moduli reali rispettano lo stesso contratto, scritto insieme nella riunione iniziale in `src/contracts.py`. Bozza:
+Tutti i fake e i moduli reali rispettano lo stesso contratto, in [`src/contracts.py`](../src/contracts.py), con i test in [`tests/test_contracts.py`](../tests/test_contracts.py). **Bozza scritta da C il 06/12/2026, da approvare nella riunione iniziale**: chi cambia il contratto aggiorna insieme il file, i test e questa sezione. Sintesi:
 
 ```python
-# src/contracts.py — bozza da concordare il giorno 1
-from typing import Protocol, TypedDict
-import torch
-
 class Batch(TypedDict):
     veg: torch.Tensor           # B×18   float32
-    last: torch.Tensor          # B×3    scala target
-    wx: torch.Tensor            # B×L×23 (8 meteo, 6 Fourier, 8 missing, 1 is_future)
-    wx_valid: torch.Tensor      # B×L    bool, False sul padding
-    query_idx: torch.Tensor     # B×R    long
-    horizon_days: torch.Tensor  # B×R    giorni interi
-    y: torch.Tensor             # B×R×3  solo supervisione
+    last: torch.Tensor          # B×3    float32, scala dei target standardizzati
+    wx: torch.Tensor            # B×L×23 float32 (8 meteo, 6 Fourier, 8 missing, 1 is_future)
+    wx_valid: torch.Tensor      # B×L    bool, False sul padding (solo in coda)
+    history_len: torch.Tensor   # B      long, solo indexing e controlli, mai feature
+    future_len: torch.Tensor    # B      long, solo indexing e controlli, mai feature
+    query_idx: torch.Tensor     # B×R    long, giorni futuri reali, strettamente crescenti
+    horizon_days: torch.Tensor  # B×R    long, giorni interi > 0
+    y: torch.Tensor             # B×R×3  solo supervisione; NaN solo dove y_valid è False
     y_valid: torch.Tensor       # B×R×3  bool
-    y_raw: torch.Tensor         # B×R×3  solo valutazione
-    last_raw: torch.Tensor      # B×3    solo valutazione
+    y_raw: torch.Tensor         # B×R×3  solo valutazione, scala originale
+    last_raw: torch.Tensor      # B×3    solo valutazione, scala originale
     sample_id: list[str]        # "split/area/riga", mai su GPU; area = tile ("29SND") o cella di latitudine ("45.25")
 
-class QuantileModel(Protocol):
+class QuantileModel(Protocol):  # obbligatorio solo forward; encode/predict_at facoltativi
     def forward(self, veg, last, wx, wx_valid, query_idx, horizon_days) -> torch.Tensor:
-        """Restituisce B×R×3×3: [batch, query, indice NDVI/GNDVI/EVI, quantile .1/.5/.9]."""
+        """B×R×3×3: [batch, query, indice NDVI/GNDVI/EVI, quantile .1/.5/.9]."""
 
 class TargetScaler(Protocol):
-    def transform_targets(self, y_raw: torch.Tensor) -> torch.Tensor: ...
-    def inverse_targets(self, pred: torch.Tensor) -> torch.Tensor: ...
+    def transform_targets(self, y_raw) -> torch.Tensor: ...
+    def inverse_targets(self, y) -> torch.Tensor: ...         # indice sull'ultimo asse (...×3)
+    def inverse_predictions(self, pred) -> torch.Tensor: ...  # indice sul penultimo (...×3×Q)
 
-def check_batch(batch: Batch) -> None: ...            # shape, dtype, finitezza, query su giorni reali
-def check_predictions(table) -> None: ...             # chiavi uniche, quantili ordinati, colonne
-def gather_days(states: torch.Tensor, query_idx: torch.Tensor) -> torch.Tensor: ...
-    # B×L×H → B×R×H; verifica che ogni query punti a un giorno reale
+def check_batch(batch) -> None: ...              # chiavi esatte (future_noise rifiutato), shape, dtype,
+                                                 # finitezza, padding in coda, query su giorni futuri reali
+def check_model_output(pred, batch) -> None: ... # B×R×3×3, finito, quantili ordinati
+def check_predictions(table) -> None: ...        # colonne, chiavi uniche, index, quantili ordinati, date ISO
+def gather_days(states, query_idx, valid=None) -> torch.Tensor: ...
+    # B×L×H → B×R×H; errore su indici fuori sequenza o su giorni di padding
 ```
 
-`gather_days` si scrive insieme al contratto perché serve a tutti i modelli ricorrenti. Così chi costruisce una rete ricorrente in prestito (C con E4a/E4b) non dipende dal modulo GRU di B.
+Ogni violazione solleva `ContractError` con il nome della chiave o colonna. `gather_days` sta nel contratto perché serve a tutti i modelli ricorrenti: così chi costruisce una rete ricorrente in prestito (C con E4a/E4b) non dipende dal modulo GRU di B.
 
-Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR): `run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`.
+Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR), una riga per `(run_id, sample_id, query, index)`: `run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`. `query` è un intero 0…R−1, `index` una stringa fra `NDVI`, `GNDVI`, `EVI`, `target_date` una data ISO `YYYY-MM-DD`, quantili e target in scala originale.
 
 **Metriche ufficiali.** Lo script dei docenti (`metrics.py` nella radice del repository) si copia senza modifiche in `src/official_metrics.py` e fa parte del contratto. Il wrapper di C ricostruisce dalla tabella delle predizioni gli array `pred (N, 3, 3, 3)` e `target (N, 3, 3)`, con `NaN` dove `y_valid` è falso. La persistenza si ottiene da `last_observation()` sugli array grezzi del `.npz`. La metrica di selezione dei checkpoint è la media sui tre indici di `pinball_loss`.
 
