@@ -1,6 +1,7 @@
 # AgroMixer — Divisione del lavoro orientata all'apprendimento
 
-**Revisione 3 · 3 dicembre 2026 · proposta da discutere nel gruppo**
+**Revisione 4 · 6 dicembre 2026 · proposta da discutere nel gruppo**
+**Novità della revisione 4:** recepisce l'email dei docenti, cioè il filtro sui 31 tile, lo script ufficiale delle metriche e il formato del test nascosto. Cambiano tre pacchetti e il totale resta di 47 ore a testa (§10.1).
 **Sostituisce, se approvata:** `Proposta_divisione_lavoro_AgroMixer_v2.pdf` e la sezione "Divisione del lavoro" di [PIANO_AZIONE.md](../PIANO_AZIONE.md) e di [Roadmap §11](AGROMIXER_ROADMAP.md).
 **Non cambia:** architettura, protocollo, esperimenti e gate restano quelli di [Architettura](AGROMIXER_ARCHITECTURE.md), [Roadmap](AGROMIXER_ROADMAP.md) ed [Esperimenti](AGROMIXER_EXPERIMENTS.md).
 
@@ -35,9 +36,9 @@ Mappa di chi tocca cosa (ore, riserva esclusa):
 
 | Persona | Dati | Modelli | Valutazione |
 |---|---|---|---|
-| **A** | **owner**: release, audit, split, dataset, collate, aggregati, ambiente (30) | prestito: MLP E1/E2/E2F (4) | fake F-EVAL (2) · prestito: bootstrap e analisi per tile (4) |
+| **A** | **owner**: release, audit, filtro dei 31 tile, split, dataset, collate, aggregati, ambiente (31) | prestito: MLP E1/E2/E2F (4) | fake F-EVAL.2 (1) · prestito: bootstrap e analisi per tile (4) |
 | **B** | fake F-DATA: batch sintetici e mini-NPZ (3) | **owner**: testa, loop, GRU, pooling, attenzione (34) | prestito: analisi dell'attenzione, per anticipo e grafici finali (5) |
-| **C** | prestito: scaler (4) | fake F-MODEL (2) · prestito: E4a/E4b (3) | **owner**: metriche, baseline, report, ensemble, CQR (32) |
+| **C** | prestito: scaler (4) | fake F-MODEL (2) · prestito: E4a/E4b (3) | **owner**: wrapper delle metriche ufficiali, formato del test nascosto, baseline, report, ensemble, CQR (32) |
 
 Quattro scelte rispetto alla rev. 2:
 
@@ -66,7 +67,7 @@ class Batch(TypedDict):
     y_valid: torch.Tensor       # B×R×3  bool
     y_raw: torch.Tensor         # B×R×3  solo valutazione
     last_raw: torch.Tensor      # B×3    solo valutazione
-    sample_id: list[str]        # "split/area/riga", mai su GPU
+    sample_id: list[str]        # "split/area/riga", mai su GPU; area = tile ("29SND") o cella di latitudine ("45.25")
 
 class QuantileModel(Protocol):
     def forward(self, veg, last, wx, wx_valid, query_idx, horizon_days) -> torch.Tensor:
@@ -86,6 +87,8 @@ def gather_days(states: torch.Tensor, query_idx: torch.Tensor) -> torch.Tensor: 
 
 Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR): `run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`.
 
+**Metriche ufficiali.** Lo script dei docenti (`metrics.py` nella radice del repository) si copia senza modifiche in `src/official_metrics.py` e fa parte del contratto. Il wrapper di C ricostruisce dalla tabella delle predizioni gli array `pred (N, 3, 3, 3)` e `target (N, 3, 3)`, con `NaN` dove `y_valid` è falso. La persistenza si ottiene da `last_observation()` sugli array grezzi del `.npz`. La metrica di selezione dei checkpoint è la media sui tre indici di `pinball_loss`.
+
 **Regola:** gli stessi test di contratto girano sia sul fake sia sul modulo reale (test parametrizzati). Il modulo reale può sostituire il fake solo quando passa gli stessi test.
 
 ## 3. Catalogo dei fake
@@ -98,11 +101,11 @@ Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR): `ru
 | **F-DATA.4** `IdentityScaler` | `src/fakes/scaler.py` | A | A (dataset prima dello scaler vero) | scaler di C | sett. 2 |
 | **F-MODEL.1** `DummyPersistence`: q50 = last, offset fissi ±0,05 | `src/fakes/models.py` | C | C (valutatore, export), B (loop provato su un modello banale) | E0a e reti vere | resta nei test |
 | **F-MODEL.2** cartella di una run finta (`run_manifest.json`, log, predizioni) | `tests/fixtures/fake_run/` | C | C (report), A (hash e repliche) | run vere | sett. 3 |
-| **F-EVAL.1** pinball di riferimento: loop Python lento ed evidente | `src/fakes/metrics_ref.py` | A | B (selezione del checkpoint prima dell'API di C) | API metriche di C | resta come oracolo nei test |
+| ~~F-EVAL.1~~ pinball di riferimento | — | — | **Eliminato nella rev. 4:** B usa direttamente `metrics()` di `src/official_metrics.py` per selezionare il checkpoint, e lo script ufficiale fa da oracolo nei test | — | — |
 | **F-EVAL.2** predizioni finte di 5 seed + calibrazione | `tests/fixtures/fake_predictions/` | A | C (ensemble, CQR), A (bootstrap), B (grafici) | predizioni vere | sett. 3–4 |
 | **Snapshot reale v0**: circa 1.000 finestre reali dei soli tile di fit, prodotte dal caricatore minimo con `IdentityScaler` | `runs/snapshots/real_v0/` (fuori da git, archivio condiviso) | A | B (overfit e smoke su dati reali), C (E0a su dati reali) | dataset completo con scaler di C | fine sett. 2 |
 
-Lo snapshot reale non è un fake: contiene dati veri. Serve solo per debug, overfit e smoke, e nessun suo numero entra nelle tabelle. Prende finestre solo dai tile di fit, così non tocca validazione, calibrazione o test.
+Lo snapshot reale non è un fake: contiene dati veri. Serve solo per debug, overfit e smoke, e nessun suo numero entra nelle tabelle. Prende finestre solo dai tile di fit, così non tocca validazione, calibrazione o test. Con l'opzione (b) di split non esistono tile di fit: lo snapshot prende allora finestre dal solo fit casuale, dopo che A ha congelato lo split.
 
 ### 3.1 Il generatore sintetico ha un segnale noto
 
@@ -135,7 +138,7 @@ Uso didattico: sul sintetico, E5 (scale 1/3/7) dovrebbe avvicinarsi all'oracolo 
 | 1 | contratto, insieme a tutti | contratto, insieme a tutti | contratto, insieme a tutti |
 | 2 | testa a quantili e pinball loss (B) | metriche e persistenza E0a (C) | dataset, maschere e padding (A) |
 | 3 | LightGBM E0b e crossing dei quantili (C) | scaler e aggregati causali (C, A) | training loop e checkpoint (B) |
-| 4 | GRU, pooling 1/3/7 e attenzione (B) | ensemble e CQR (C) | split per tile e assenza di leakage (A) |
+| 4 | GRU, pooling 1/3/7 e attenzione (B) | ensemble e CQR (C) | filtro, split interno e assenza di leakage (A) |
 
 La settimana 4 funziona anche da prova per le domande dell'orale.
 
@@ -158,7 +161,7 @@ Prima dell'orale ognuno deve poter spiegare tutti i punti. Ogni punto si spunta 
 |---|---|---|
 | Dati | Perché `future_noise`, le nubi future e gli scaler dei test sono leakage | A |
 | Dati | Maschere `True` = mancante, zero-fill dopo la normalizzazione, padding in coda | A |
-| Dati | Split per tile 58/13/13 e cutoff `strict_nonoverlap` al 01/06/2019 | A |
+| Dati | Filtro sui 31 tile con crop ≥ 60%, opzione di split scelta fra (a), (b) e (c) e perché; cutoff `strict_nonoverlap` al 01/06/2019 | A |
 | Dati | Scaler stimato solo sul fit; differenza fra scaler meteo, indici e target | A |
 | Dati | `query_idx`, `horizon_days` e perché `future_start` non va usato | A |
 | Modelli | Pinball loss e quantili ordinati con softplus | B |
@@ -166,7 +169,7 @@ Prima dell'orale ognuno deve poter spiegare tutti i punti. Ogni punto si spunta 
 | Modelli | GRU unidirezionale, gather sul giorno richiesto e test di causalità | B |
 | Modelli | Piramide 1/3/7 e attenzione sulle scale: cosa misurano E5 ed E6 | B |
 | Modelli | La catena E1→E6: quale ipotesi isola ogni passo | B |
-| Valutazione | Metriche in scala originale, macro pinball, CRPS trapezoidale ≠ CRPS esatto | C |
+| Valutazione | Script ufficiale: MASE per indice contro la persistenza, pinball media sui quantili, CRPS = 2 · trapezio su .1/.5/.9 (non esatto), soglia sui target, `target_mask` | C |
 | Valutazione | Coverage, ampiezza e CQR con i suoi limiti (exchangeability, finestre dipendenti) | C |
 | Valutazione | LightGBM a quantili e crossing | C |
 | Valutazione | Seed appaiati, bootstrap per tile, perché non si sceglie sui test | C |
@@ -177,11 +180,11 @@ Prima dell'orale ognuno deve poter spiegare tutti i punti. Ogni punto si spunta 
 
 | Pacchetto | Tipo | Ore | Sett. |
 |---|---|---:|---|
-| Release, audit, manifest e split | proprio | 9 | 1–2 |
+| Release, audit, manifest, filtro dei 31 tile e split secondo l'opzione scelta | proprio | 10 | 1–2 |
 | Dataset, maschere, query e collate (incluso `IdentityScaler` e snapshot reale v0) | proprio | 9 | 1–2 |
 | Aggregati causali (136 colonne) e indici sparsi per E3 | proprio | 5 | 2 |
 | Ambiente, `requirements.txt`, `.gitignore`, archivio condiviso, repliche e artefatti del refit | proprio | 7 | 1, 3 |
-| F-EVAL: pinball di riferimento e predizioni finte | fake | 2 | 1 |
+| F-EVAL.2: predizioni finte di 5 seed | fake | 1 | 1 |
 | MLP E1/E2/E2F | prestito modelli | 4 | 3 |
 | Bootstrap per tile, analisi per tile e stagione | prestito valutazione | 4 | 3–4 |
 | Riserva | riserva | 7 | 3–4 |
@@ -207,7 +210,8 @@ B impara la parte dati scrivendo F-DATA (formato NPZ grezzo, maschere, padding) 
 
 | Pacchetto | Tipo | Ore | Sett. |
 |---|---|---:|---|
-| Metriche in scala originale e fixture | proprio | 8 | 1–2 |
+| Wrapper dello script ufficiale `metrics.py`, fixture e test di equivalenza | proprio | 6 | 1–2 |
+| Formato del test nascosto: valutatore e inferenza su aree a celle di latitudine e `target_mask` | proprio | 2 | 1 |
 | Persistenza E0a e LightGBM E0b | proprio | 9 | 1–2 |
 | Export, report delle run e freeze | proprio | 6 | 3–4 |
 | Ensemble, CQR e valutazione finale | proprio | 9 | 3–4 |
@@ -236,15 +240,18 @@ La settimana 4 è volutamente più leggera: lascia spazio al lavoro comune su RE
 | Ore | A | Ore | B | Ore | C |
 |---:|---|---:|---|---:|---|
 | 4 | Ambiente, `requirements.txt` provvisorio, `.gitignore`, rimozione di `DATA/` e `.DS_Store` dall'indice git, archivio condiviso per `runs/` | 3 | **F-DATA**: generatore sintetico con segnale noto, mini-NPZ, aggregati finti | 2 | **F-MODEL**: `DummyPersistence`, run finta |
-| 8 | Inventario NPZ/JSON (2), manifest e split (3), controlli su schema, date e ID disgiunti (3) | 4 | Testa a quantili e pinball loss, provate su F-DATA | 6 | Metriche: API e calcoli principali (4), fixture di Esperimenti §3.1 (2) |
-| 2 | **F-EVAL**: pinball di riferimento, predizioni finte di 5 seed | 3 | Scheletro del training loop su F-DATA + F-EVAL.1 | 3 | Persistenza E0a su F-DATA: quantili dei residui, mediana = last |
+| 9 | Inventario NPZ/JSON (2), manifest, filtro dei 31 tile e split dell'opzione scelta (4), controlli su schema, date e ID disgiunti (3) | 4 | Testa a quantili e pinball loss, provate su F-DATA | 4 | Copia invariata di `metrics.py` in `src/official_metrics.py` e wrapper sulla tabella delle predizioni (2), fixture di Esperimenti §3.1 confrontate con lo script e test MASE = 1 per E0a (2) |
+| 1 | **F-EVAL.2**: predizioni finte di 5 seed | 3 | Scheletro del training loop su F-DATA, con la metrica di selezione presa dallo script ufficiale | 3 | Persistenza E0a su F-DATA: quantili dei residui, mediana = last |
+| | | | | 2 | **Formato del test nascosto**: mini-tile con nome a cella di latitudine e `target_mask` parziale; il valutatore li legge senza errori. Si controllano solo formato e shape |
 | 4 | **Caricatore minimo e snapshot reale v0**: un tile di fit, maschere, date, padding, verifica delle query di `32TPS`; export di circa 1.000 finestre dei tile di fit | | | | |
 
 A è più carico in settimana 1 di proposito: lo snapshot reale toglie a B e C l'attesa del dataset completo.
 
 **Ordine di pubblicazione di B:** testa a quantili e pinball loss entro metà settimana, scheletro del loop entro fine settimana. Sono i due moduli da cui dipende il prestito di A.
 
-**A fine settimana:** contratto testato su tutti i fake. Snapshot reale v0 nell'archivio condiviso. B mostra un training che scende verso l'oracolo sul sintetico. C mostra metriche e report sulla run finta. A consegna manifest e split provvisori.
+**Prima di iniziare la settimana:** il gruppo sceglie l'opzione di split (a), (b) o (c) di [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2, e la registra in `docs/protocol_decisions.md`.
+
+**A fine settimana:** contratto testato su tutti i fake. Snapshot reale v0 nell'archivio condiviso. B mostra un training che scende verso l'oracolo sul sintetico. C mostra che il wrapper coincide con lo script ufficiale e il report sulla run finta. A consegna manifest e split congelati.
 
 ### Settimana 2 — i fake diventano reali
 
@@ -285,7 +292,7 @@ I fake eliminano le attese per **scrivere e provare il codice**. Non eliminano l
 | Dipendenza | Prima (rev. 2) | Ora |
 |---|---|---|
 | B aspetta il batch reale di A | settimana 1→2 | nessuna attesa: F-DATA.1 |
-| B aspetta la metrica di C per il checkpoint | settimana 2 | nessuna attesa: F-EVAL.1 |
+| B aspetta la metrica di C per il checkpoint | settimana 2 | nessuna attesa: script ufficiale dei docenti (rev. 4) |
 | B aspetta il pooling di A | settimana 3, in serie | eliminata: owner unico (B) |
 | C aspetta gli aggregati per E0b | settimana 2 | nessuna attesa: F-DATA.3 |
 | C aspetta le predizioni per ensemble, CQR e report | settimana 3–4 | nessuna attesa: F-EVAL.2, F-MODEL.2 |
@@ -352,3 +359,17 @@ Per l'orale vale una sola regola: ognuno deve saper rispondere su qualunque part
 1. Dove girano le run (GPU locale, Colab, altro) e quale archivio condiviso usare per `runs/`.
 2. Se riscrivere lo storico git per togliere i ~1 GB di `DATA/`. È irreversibile e richiede un nuovo clone per tutti. In alternativa basta toglierli dall'indice e accettare lo storico pesante.
 3. Chi è A, chi è B e chi è C.
+4. Quale opzione di split interno usare: (a), (b) o (c), descritte in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2. Va deciso prima della settimana 1, perché cambia lo split di A, lo snapshot reale e il set della CQR di C.
+
+### 10.1 Cosa cambia nella revisione 4
+
+| Tema | Rev. 3 | Rev. 4 |
+|---|---|---|
+| Dati di train | 84 tile, split 58/13/13 | 31 tile con crop ≥ 60%, split secondo l'opzione (a), (b) o (c) |
+| Split di A | 9 h | 10 h: filtro e opzione scelta (+1 h) |
+| F-EVAL di A | F-EVAL.1 + F-EVAL.2, 2 h | Solo F-EVAL.2, 1 h: F-EVAL.1 eliminato |
+| Metriche di C | Scritte da zero, 8 h | Wrapper dello script ufficiale e test di equivalenza, 6 h |
+| Formato del test nascosto | Non previsto | C, 2 h in settimana 1 |
+| Selezione del checkpoint di B | Tramite F-EVAL.1, poi API di C | Script ufficiale fin dall'inizio |
+| Passaporto | Split 58/13/13, CRPS trapezoidale | Filtro e opzione di split, metriche dello script ufficiale |
+| Ore a testa | 47 | 47, invariate |

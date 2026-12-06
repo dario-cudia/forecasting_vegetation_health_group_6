@@ -39,6 +39,7 @@ repo/
 │   ├── e1_mlp.yaml ... e6_agromixer.yaml
 │   └── variants/                     # esperimenti facoltativi
 ├── splits/                           # manifest/split generati solo da train
+│   ├── train_tiles_crop60.txt        # lista dei docenti, copia invariata
 │   ├── manifest.json
 │   └── splits.json
 ├── src/
@@ -50,7 +51,7 @@ repo/
 │   │   ├── synthetic.py              # batch sintetici con segnale noto, aggregati finti
 │   │   ├── scaler.py                 # IdentityScaler
 │   │   ├── models.py                 # DummyPersistence
-│   │   └── metrics_ref.py            # pinball di riferimento (oracolo lento)
+│   │   └── (metrics_ref.py eliminato nella rev. 4: l'oracolo è official_metrics.py)
 │   ├── data/
 │   │   ├── schema.py                 # nomi, chiavi, enum split, ordine
 │   │   ├── audit.py                  # audit raw train, manifest
@@ -68,7 +69,8 @@ repo/
 │   │   ├── agromixer.py
 │   │   └── factory.py
 │   ├── losses.py
-│   ├── metrics.py
+│   ├── official_metrics.py           # copia invariata di metrics.py dei docenti, mai modificata
+│   ├── metrics.py                    # wrapper: tabella predizioni → official_metrics.metrics(); diagnostiche per passo
 │   ├── baselines.py
 │   ├── train.py
 │   ├── predict.py
@@ -138,14 +140,22 @@ Il primo giorno il gruppo scrive insieme `src/contracts.py`: chiavi e shape del 
 
 ### 2.1 Chiarimenti esterni in parallelo
 
-Scrivere in `docs/protocol_decisions.md` le sei domande finali: release/count 55.338 vs 104.699 e scaler ufficiale; conferma separazione train 2017–2020 e ID 2020 (analisi locale non trova CSV condivisi); uso di `future_target_positions` esclusivamente per selezione; script MASE/CRPS; significato degli zeri del vento; modello di riferimento/riuso del codice pubblico. Aggiungere conferma feature derivate, omissione delle nubi future/passate e selezione di feature, dato il contrasto tra slide e raccomandazione orale. Non chiedere di nuovo se il 2020 è ammesso: il professore l'ha già corretto secondo il gruppo. Il 27/11 il docente ha consentito riempimento causale secondo PIANO_AZIONE; niente interpolazione che legga in avanti. Registrare chi risponde, data e modifica di config. Se cambia release, rigenerare manifest/split/scaler e rifare confronti prima di valutare ufficialmente.
+Scrivere in `docs/protocol_decisions.md` domande, risposte con data e modifiche di config. L'email di chiarimenti dei docenti (registrata il 06/12/2026) ha risolto:
 
-Nel frattempo si può procedere con il train locale e default provvisori: vento zero osservato se mask valida, nubi escluse, posizioni usate solo per gather, MASE/CRPS ArCo provvisori. Nessun filtro arbitrario per ottenere i conteggi delle slide. Nessuna analisi di performance sui test durante sviluppo.
+- **Release e conteggi.** Il train va filtrato sui 31 tile con almeno il 60% di terreno coltivabile (`train_tiles_crop60.txt`): 55.298 finestre, contro le 55.338 delle slide. Il 2020 non è un problema. I test non si filtrano.
+- **Validazione dei docenti.** Il 20% delle finestre filtrate, usato per early stopping e iperparametri. Le nostre opzioni di split sono in §3.2.
+- **Split ID.** `val_chopped_multi_output_clear_sky` è lo split ID delle slide, non la validazione interna.
+- **Metriche.** Script ufficiale `metrics.py`: MASE per indice contro la persistenza dell'ultimo valore valido, pinball come media sui quantili, CRPS trapezoidale ×2. Niente Winkler Score.
+- **Test nascosto.** Stesso formato degli altri split, con `target` e `target_mask`; aree come celle di latitudine. Le posizioni dei target saranno quindi disponibili come negli altri split.
+
+Restano aperte: scaler di riferimento e 40 finestre di differenza; feature derivate ed esclusione delle nubi; tipo di split 80/20 dei docenti (per finestra, minicubo o area); zeri del vento; modello di riferimento e riuso di codice pubblico. Il 27/11 il docente ha consentito il riempimento causale secondo PIANO_AZIONE; niente interpolazione che legga in avanti. Se cambia release, rigenerare manifest/split/scaler e rifare confronti prima di valutare ufficialmente.
+
+Nel frattempo si procede con i default: vento zero osservato se mask valida, nubi escluse, posizioni usate solo per gather. Nessuna analisi di performance sui test durante lo sviluppo.
 
 ### 2.2 Config base proposta
 
 ```yaml
-protocol_version: 2
+protocol_version: 3
 data:
   source: real                      # synthetic solo per sviluppo e test (§1.2)
 paths:
@@ -154,11 +164,12 @@ paths:
   scaler: runs/scaler_fit.json
   runs: runs
 split:
+  tile_list: splits/train_tiles_crop60.txt   # filtro crop >= 60%, solo train
+  option: a                         # a | b | c (§3.2); da congelare prima delle run
   seed: 42
-  fit_tiles: 58
-  spatial_val_tiles: 13
-  calibration_tiles: 13
-  temporal_cutoff: '2019-06-01'
+  quotas: {fit: 0.70, val: 0.20, cal: 0.10}   # a; c: {fit: 0.80, val: 0.20}; b: {fit: 0.80, val: 0.20} per finestra
+  force_fit_min_share: 0.10         # a, c: tile con >= 10% delle finestre sempre nel fit
+  temporal_cutoff: '2019-06-01'     # a, c; non usato in b
   temporal_policy: strict_nonoverlap
 preprocessing:
   weather_scaler: standardization_arcsinh
@@ -188,9 +199,10 @@ train:
   weight_decay: 0.0001
   grad_clip: 1.0
   seed: 42
-  early_stop_metric: spatial_pinball_raw_macro
+  early_stop_metric: val_pinball_raw_macro   # media sui 3 indici di official pinball_loss
 metrics:
-  implementation: arco_provisional
+  implementation: official          # src/official_metrics.py, copia invariata di metrics.py
+  target_threshold: 1.0
   quantiles: [0.1, 0.5, 0.9]
 ```
 
@@ -202,19 +214,25 @@ Default e policy temporale proposti per eliminare ambiguità: congelare prima de
 
 ### 3.1 Audit del train
 
-Implementare `schema.py` e `audit.py`: enumerare coppie NPZ/JSON senza cartelle spurie; confrontare `feature_names`/`target_names`; contare finestre e tile; verificare lunghezze degli array, corrispondenza metadata_records e target; leggere gli array con `allow_pickle=True` soltanto da archivio fidato. Non accedere al contenuto di `future_noise` in alcun loader. Identificatore immutabile `(split,tile,row)`; hash file, release, conteggi; record di source CSV, date di history/future/target e maschere. Separare metadati dai tensori. Validare esattamente tre osservazioni reali, date giornaliere contigue, `future_timestamps[pos]==target_timestamps`, `history_timestamps[-1] < future_timestamps[0]`, nessuna query su padding. Verificare ordine degli indici. Contare target validi, durate, quantità di missing per feature, quota zeri vento senza trasformarli in mancanti. Non imputare automaticamente anomalie. I conteggi riportati sono 84 tile train/104699 finestre; se diversi stampare differenza e non forzare il risultato.
+Implementare `schema.py` e `audit.py`: enumerare coppie NPZ/JSON senza cartelle spurie; confrontare `feature_names`/`target_names`; contare finestre e tile; verificare lunghezze degli array, corrispondenza metadata_records e target; leggere gli array con `allow_pickle=True` soltanto da archivio fidato. Non accedere al contenuto di `future_noise` in alcun loader. Identificatore immutabile `(split,tile,row)`; hash file, release, conteggi; record di source CSV, date di history/future/target e maschere. Separare metadati dai tensori. Validare esattamente tre osservazioni reali, date giornaliere contigue, `future_timestamps[pos]==target_timestamps`, `history_timestamps[-1] < future_timestamps[0]`, nessuna query su padding. Verificare ordine degli indici. Contare target validi, durate, quantità di missing per feature, quota zeri vento senza trasformarli in mancanti. Non imputare automaticamente anomalie. I conteggi riportati sono 84 tile train/104699 finestre prima del filtro, 31 tile/55.298 finestre dopo il filtro con `train_tiles_crop60.txt`; se diversi stampare differenza e non forzare il risultato. Fallire se un tile della lista manca dai dati. Il nome d'area è una stringa opaca: tile in train, ID e OOD-T, cella di latitudine in OOD-S e nel test nascosto.
 
 Output `manifest.json`: versione schema, cartella, lista file/hash SHA-256, numero finestre per file, nomi feature, date min/max, audit warnings e riferimenti a indice di righe. Separare eventuale manifest ufficiale test (solo in evaluate) da quello utilizzato in fit. I piani esistenti riportano audit dei test già effettuati; non riutilizzarne statistiche per modificare il modello.
 
-### 3.2 Split interno fisso, senza mescolare aree
+### 3.2 Split interno sui 31 tile filtrati
 
-Ordina gli 84 tile train, poi permutazione con `numpy.random.default_rng(42)`; primi 58 → fit tiles, prossimi 13 → spatial validation, ultimi 13 → calibration. Questa è una regola deterministica proposta: se il gruppo ha già congelato liste differenti, riusarle e registrarle invece di rigenerarle. Non selezionare le aree dopo aver visto performance. Se numero tile diverso, richiedere un nuovo split esplicitamente. Dentro i 58 tile:
+Prima si filtra il train con `splits/train_tiles_crop60.txt` (55.298 finestre). Poi si applica una delle tre opzioni descritte con conteggi e liste in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2. L'opzione si sceglie e si registra prima di qualsiasi run e non si cambia dopo aver visto le metriche.
+
+- **(a) per tile, consigliata:** fit 13 tile, validazione spaziale 9 tile (12.200 finestre, 22%), calibrazione 9 tile (5.426, 10%).
+- **(b) casuale per finestre, come i docenti:** 80/20 con `default_rng(42).permutation(N)`; variante b′ per minicubo (CSV). Nessuna calibrazione separata.
+- **(c) per tile senza calibrazione:** fit 20 tile, validazione spaziale 11 tile (10.996, 20%).
+
+Algoritmo per (a) e (c): ordinare alfabeticamente i 31 tile, permutarli con `numpy.random.default_rng(42).permutation(31)`, mettere nel fit i tile con almeno il 10% delle finestre (`29SND`, `31TBF`, `29TQF`). Assegnare gli altri, nell'ordine della permutazione, al gruppo con massimo deficit relativo `(quota·N − assegnate)/(quota·N)`; a parità vince fit, poi val, poi cal. Un test riproduce le liste di PIANO_AZIONE. Dentro i tile di fit:
 
 - fit: ultimo giorno di future/ultimo target < 2019-06-01;
 - temporal validation: primo giorno di history ≥ 2019-06-01 (policy rigorosa senza condivisione dei giorni delle finestre; include 2020); tutto il target successivo;
 - finestre che attraversano il cutoff escluse dal tuning; spatial validation/calibration usano tutti gli anni disponibili dei rispettivi tile.
 
-La policy `strict_nonoverlap` è una precisazione proposta rispetto alla versione della collega che selezionava per primo target: elimina anche le finestre con origine prima del cutoff o history sovrapposta. Può ridurre il numero di campioni. Se il gruppo preferisce un protocollo rolling-origin meno restrittivo, consentire `origin>=cutoff` con history precedente, documentarlo e congelarlo **prima** dei risultati. Mai cambiare policy per migliorare metriche a posteriori. Registrare conteggi reali e stagioni. I tile di fit e temporal val coincidono per definizione; sono le finestre/date a essere disgiunte. `splits.json` contiene liste tile, sample_id per subset, esclusi e motivazione, cutoff, seed, manifest hash. Assert disgiunzione tile tra 3 gruppi e disgiunzione sample_id; assert temporal policy. Se esistono stessi CSV su tile diversi, investigare. Il 2020 non viene scartato a priori dal train ufficiale.
+La policy `strict_nonoverlap` elimina anche le finestre con origine prima del cutoff o history sovrapposta. Se il gruppo preferisce un protocollo rolling-origin meno restrittivo, documentarlo e congelarlo **prima** dei risultati. I tile di fit e temporal val coincidono per definizione; sono le finestre/date a essere disgiunte. `splits.json` contiene opzione, liste tile, sample_id per subset, esclusi e motivazione, cutoff, seed, hash della lista dei tile e del manifest. Assert: solo tile della lista, disgiunzione tile fra i gruppi (a, c), disgiunzione sample_id (tutte), disgiunzione per CSV (b′), policy temporale.
 
 ### 3.3 Scaler
 
@@ -230,7 +248,7 @@ Per ogni campione: costruire `veg`, `last`, `wx`, `wx_valid`, `history_len`, `fu
 
 ## 4. Fase 2 — Metriche e baseline (gate G2)
 
-`src/losses.py`: pinball normalizzata e masking, verifica ordinamento per monitoraggio. `src/metrics.py`: un'unica API su y_raw/pred_raw/y_valid/last_raw. Implementare MAE, RMSE, WMAPE, MASE provvisorio rispetto alla persistenza sullo stesso split, pinball, CRPS trapezoidale provvisorio, coverage inclusiva e ampiezza. Formule/aggregazione in Experiments §3. Test manuali numerici e mask; denominatore zero produce NaN con diagnostica, non epsilon nascosto. Non sommare media di batch senza pesare. Usare float64 per accumulatori. Creare flag per sostituire metriche con script docenti senza cambiare pipeline. Mantenere nome `crps_trapz_01_09` per distinguere approssimazione. Test di allineamento index/quantile. Predizioni e metadati esportabili; no sort basato su ground truth.
+`src/losses.py`: pinball normalizzata e masking, verifica ordinamento per monitoraggio. `src/official_metrics.py`: copia invariata di `metrics.py` dei docenti, con hash nel manifest; non si modifica. `src/metrics.py`: wrapper che ricostruisce dalla tabella delle predizioni `pred (N,3,3,3)` e `target (N,3,3)` con NaN dove `y_valid` è falso, chiama `last_observation()` sugli array `history`/`history_mask` grezzi del `.npz` e `metrics()` per ogni indice. Aggiunge solo diagnostiche nostre (per passo, per bin di anticipo, frequenze `y<=q_tau`), con le stesse formule. Formule/aggregazione in Experiments §3. Test: fixture di Experiments §3.1 identica fra wrapper e script; E0a con MASE = 1; target mascherati; soglia `abs(target) > 1`. Non sommare media di batch senza pesare. Test di allineamento index/quantile. Predizioni e metadati esportabili; no sort basato su ground truth.
 
 Baseline E0a: ultimo indice raw, residual quantiles empirici per passo/indice stimati fit; q50 fissato a last, quantili inferiori/superiori eventualmente estesi fino a mediana e crossing loggato; baseline deterministica per point metrics. E0b: LightGBM con `objective=quantile, alpha=...` tre modelli per indice (9 totali, righe campione×giorno target), modello condiviso fra passi senza ordinali di acquisizione; feature causali e stesse informazioni delle reti, input come Experiments §4. Fit solo train interno. Sort dei tre quantili per riga se crossing e registrare tasso pre-sort. Evitare scaler/early stop su test. Riprodurre risultati interni su **nuovo split**; numeri preliminari della collega non sono test di uguaglianza né soglia da raggiungere obbligatoriamente. Baseline persistenza e LightGBM con meteo futuro ammesso sono riferimenti finali; registrare anche variante LightGBM past-only se serve a confronti diagnostici.
 
@@ -287,15 +305,15 @@ Solo dopo G4 e se tempo disponibile. Ordine consigliato: capacità single-scale 
 
 ## 8. Fase 6 — Freeze, refit, ensemble e calibrazione (gate G6)
 
-Selezione modello su pinball spaziale macro raw, controllo temporale con tolleranza prefissata (Experiments §2). Congelare architettura, iperparametri, feature, split, criterio, numero seed e decisione su E10a/b prima dei test. Due scelte esplicite di refit: (A) riusare fit e checkpoint selezionati; (B) refit sui 71 tile non riservati alla calibrazione e tutti i periodi ammessi, usando numero epoche prefissato (mediana delle best epoch dei seed di tuning, almeno 1) e scaler rifatto sui dati di refit. **Default proposto B**, applicato a tutti i modelli finali che richiedono fit, incluse baseline; niente selezione su spatial/temporal val dopo refit. Se il tempo macchina misurato non basta per il refit di tutti i seed, scegliere A prima del freeze, applicarla a tutti i modelli e dichiararla. Conservare 13 tile calibration mai usati per pesi/scaler/early stopping. Se cambia release, ricongelare l'intero protocollo prima di refit. Il confronto di validation rimane quello sui vecchi fit, non su refit che ha già visto tali aree.
+Selezione modello su pinball spaziale macro raw, controllo temporale con tolleranza prefissata (Experiments §2). Congelare architettura, iperparametri, feature, split, criterio, numero seed e decisione su E10a/b prima dei test. Due scelte esplicite di refit: (A) riusare fit e checkpoint selezionati; (B) refit su tutte le finestre filtrate non riservate alla calibrazione (22 tile e 49.872 finestre in opzione a; tutte le 55.298 in b e c), tutti i periodi ammessi, usando numero epoche prefissato (mediana delle best epoch dei seed di tuning, almeno 1) e scaler rifatto sui dati di refit. **Default proposto B**, applicato a tutti i modelli finali che richiedono fit, incluse baseline; niente selezione su spatial/temporal val dopo refit. Se il tempo macchina misurato non basta per il refit di tutti i seed, scegliere A prima del freeze, applicarla a tutti i modelli e dichiararla. In opzione (a) conservare i 9 tile calibration mai usati per pesi/scaler/early stopping; in (b) e (c) la CQR usa la validazione interna e la sua copertura va dichiarata ottimistica. Se cambia release, ricongelare l'intero protocollo prima di refit. Il confronto di validation rimane quello sui vecchi fit, non su refit che ha già visto tali aree.
 
-E10a: 5 seed predefiniti, predizioni raw per sample_id e medesime query; verificarne l'allineamento prima della media dei quantili. Non mediare checkpoint o livelli non corrispondenti. E10b: CQR sui soli tile calibration dopo ensemble; score per indice/passo, finite-sample correction, ordine verificato, coefficienti e n salvati. CQR non è tuning fino a 80%; non utilizzare calibration per scegliere architettura, seed, lambda o configurazione. Se si vuole validare la calibrazione prima dei test, definire un protocollo interno indipendente *prima* del freeze; la coverage sul calibration set usato per stimare s è descrittiva, non indipendente. Scelta di riportare raw+ensemble+CQR già dichiarata, nessun cherry-picking. Se n insufficiente o correzione non finita, riportare variante non disponibile per cella.
+E10a: 5 seed predefiniti, predizioni raw per sample_id e medesime query; verificarne l'allineamento prima della media dei quantili. Non mediare checkpoint o livelli non corrispondenti. E10b: CQR sul set di calibrazione dell'opzione scelta, dopo ensemble; score per indice/passo, finite-sample correction, ordine verificato, coefficienti e n salvati. CQR non è tuning fino a 80%; non utilizzare calibration per scegliere architettura, seed, lambda o configurazione. Se si vuole validare la calibrazione prima dei test, definire un protocollo interno indipendente *prima* del freeze; la coverage sul calibration set usato per stimare s è descrittiva, non indipendente. Scelta di riportare raw+ensemble+CQR già dichiarata, nessun cherry-picking. Se n insufficiente o correzione non finita, riportare variante non disponibile per cella.
 
 **Gate G6:** manifest finale con commit/tag, hash scaler e split, checkpoint per seed, baseline finali, coefficienti, versione metrica, flag feature, protocollo docenti, data freeze. Modello in inferenza non può ricalcolare statistiche. Test ordinamento e reload. Nessun test ufficiale ancora usato per scegliere.
 
 ## 9. Fase 7 — Valutazione finale e risultati (gate G7)
 
-`evaluate.py` unico entrypoint autorizzato a caricare split ufficiali. Legge manifest congelato; confronta feature schema e versione release; rifiuta fake e run `synthetic`; non contiene `.fit()` o `.backward()`; `model.eval()`; applica scaler di ciascun modello; restituisce predizioni raw per sample_id e posizioni richieste. `predictions.parquet` o `.npz` con `sample_id`, date, y_raw, y_valid, last_raw, q10/q50/q90, indice/passo; formato e versione dichiarati; evitare duplicati di chiave senza deduplicare finestre reali. Metriche aggregabili via script comune. Eseguire benchmark persistenza, LightGBM, miglior modello singolo, ensemble e CQR previsti, e riferimento dei docenti se disponibile e comparabile (non usare pesi esterni senza autorizzazione). Eseguire ID/OOD-S/OOD-T una volta per configurazione congelata; se bug tecnico, documentare motivazione e invalidare/ripetere l'intero risultato senza tuning. Hidden test: comando predict riusabile senza labels; non assumere disponibilità date clear-sky non esplicitamente fornite.
+`evaluate.py` unico entrypoint autorizzato a caricare split ufficiali. Legge manifest congelato; confronta feature schema e versione release; rifiuta fake e run `synthetic`; non contiene `.fit()` o `.backward()`; `model.eval()`; applica scaler di ciascun modello; restituisce predizioni raw per sample_id e posizioni richieste. `predictions.parquet` o `.npz` con `sample_id`, date, y_raw, y_valid, last_raw, q10/q50/q90, indice/passo; formato e versione dichiarati; evitare duplicati di chiave senza deduplicare finestre reali. Metriche aggregabili via script comune. Eseguire benchmark persistenza, LightGBM, miglior modello singolo, ensemble e CQR previsti, e riferimento dei docenti se disponibile e comparabile (non usare pesi esterni senza autorizzazione). Eseguire ID/OOD-S/OOD-T una volta per configurazione congelata; se bug tecnico, documentare motivazione e invalidare/ripetere l'intero risultato senza tuning. Hidden test: stesso formato degli altri split (`.npz` + `.json` per area, con `target` e `target_mask`), aree come celle di latitudine. Comando predict riusabile anche senza labels, provato prima sul formato di OOD-S senza guardare le metriche.
 
 Grafici: tabella per split×indice con metriche ufficiali; pinball/RMSE/coverage per lead time effettivo (bin predefiniti), step, area e stagione; ampiezza intervalli; curve di training; attenzione media per horizon (descrittiva), esempi selezionati con regola predefinita, non solo successi; ablation media±std seed, parametri e tempo. Analisi climatica solo dove label disponibili, non usata in train; OOD-S `unknown` secondo il piano. Conservare test raw con accesso limitato e non riutilizzarli per un nuovo ciclo di ricerca.
 
@@ -321,7 +339,7 @@ Milestones relative, non promesse temporali:
 
 | Settimana | Gate | Contenuto |
 |---|---|---|
-| 1 | G0, G1 parziale | contratto e fake; ambiente e `.gitignore`; audit, manifest e split provvisori; caricatore minimo e snapshot reale v0; testa e loss, metriche e E0a sviluppati sui fake |
+| 1 | G0, G1 parziale | contratto e fake; ambiente e `.gitignore`; audit, filtro dei 31 tile, manifest e split dell'opzione scelta; caricatore minimo e snapshot reale v0; testa e loss, metriche e E0a sviluppati sui fake |
 | 2 | G1, G2, inizio G3 | overfit, smoke ed E0a sullo snapshot reale; dataset, collate, scaler e aggregati completi; E0a/E0b sulle validazioni; loop e checkpoint |
 | 3 | G3, G4 (+ G5 se resta capacità) | E1/E2/E2F, E3–E6 con test di causalità; seed 42 e repliche 43/44; report, ensemble, CQR e bootstrap collaudati sui fake |
 | 4 | G6, G7; G8 in comune | freeze, refit, ensemble e CQR, test autorizzati, analisi e grafici; README, PPTX e orale insieme |

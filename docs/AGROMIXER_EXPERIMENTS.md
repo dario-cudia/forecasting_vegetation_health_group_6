@@ -25,9 +25,9 @@ La priorità scientifica è H5/H6; H1–H4 giustificano la progressione del back
 
 ### 2.1 Dati e split
 
-Usare esclusivamente la release ufficiale concordata. I piani locali riportano 104699 finestre train, 3336 ID, 25576 OOD-S, 6511 OOD-T; le slide differiscono su tre conteggi. Train corretto dal docente a 2017–2020. Finché la release non è confermata, risultati interni etichettati `provisional_release`. Non filtrare per raggiungere un conteggio desiderato. Non ricostruire finestre, non deduplicare test, non escludere orizzonti lunghi.
+Release locale confermata dall'email dei docenti. Il train si filtra sui 31 tile di `train_tiles_crop60.txt` (crop ≥ 60%): da 104699 a 55.298 finestre, contro 55.338 nelle slide. I test restano come forniti: 3336 ID, 25576 OOD-S, 6511 OOD-T. Train 2017–2020, il 2020 è ammesso. Nessun altro filtro oltre a quello sui tile. Non ricostruire finestre, non deduplicare test, non escludere orizzonti lunghi.
 
-Protocollo interno proposto: 84 tile train, 58 fit, 13 validation spaziale, 13 calibration; split seed 42 o liste già fissate dal gruppo. Nelle 58 aree, fit con ultimo giorno future prima del 01/06/2019 e temporal validation con history_start effettivo dal 01/06/2019 (policy rigorosa nonoverlap). Scartare dal tuning finestre a cavallo del cutoff. Se concordato un rolling-origin alternativo prima degli esperimenti, registrarlo nel manifest, non cambiare durante la comparazione. Spatial val e calibration su tutti gli anni delle loro aree. Scaler fittato solo fit e condiviso fra tutte le configurazioni con stesso preprocessing. La calibrazione non partecipa a selection. ID/OOD-S/OOD-T e hidden test esclusivamente finali. Non utilizzare statistiche dei test per tuning. Dettagli in Roadmap §3.
+Protocollo interno: una delle tre opzioni di [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2, scelta prima delle run. (a) per tile: fit 13, validazione spaziale 9, calibrazione 9 tile. (b) casuale per finestre 80/20 come i docenti, variante b′ per minicubo, senza calibrazione separata. (c) per tile: fit 20, validazione spaziale 11 tile, senza calibrazione separata. In (a) e (c), nei tile di fit, fit con ultimo giorno future prima del 01/06/2019 e temporal validation con history_start effettivo dal 01/06/2019 (policy rigorosa nonoverlap); scartare dal tuning le finestre a cavallo del cutoff. Validazione e calibrazione usano tutti gli anni delle loro aree. Scaler fittato solo sul fit e condiviso fra tutte le configurazioni con stesso preprocessing. La calibrazione non partecipa a selection. ID/OOD-S/OOD-T e hidden test esclusivamente finali. Non utilizzare statistiche dei test per tuning. Dettagli in Roadmap §3.
 
 ### 2.2 Feature e preprocessing fissi
 
@@ -48,42 +48,42 @@ Default proposti da congelare: split seed fisso 42; seed modello 42, 43, 44 per 
 | hidden slow / GRU / shared | 64 / 64 / 128 |
 | horizon embedding | Linear(1,16) su giorni/30 |
 | loss | pinball normalizzata, quantili ordinati da E1 |
-| checkpoint | min macro pinball raw spatial val |
+| checkpoint | min macro pinball raw sulla validazione interna (media sui 3 indici di official `pinball_loss`) |
 
 Tuning eventuale limitato, uguale budget per famiglie: prima default; se evidenza di under/overfit, griglia H={32,64}, lr={1e-3,3e-4}, massimo 4 combinazioni per famiglia e 1 seed di screening; poi 3 seed per finalisti. Non usare questa griglia per modificare ogni ablation indipendentemente: gli ablation principali mantengono configurazione comune. Registrare tutti i tentativi e criterio; non usare calibration/test. Eventuali batch diversi per vincoli hardware vanno dichiarati. Misurare tempo e memoria effettivi, numero parametri e best epoch, non stimare tempi a priori. Il budget minimo è E0a/E0b/E1/E2/E2F/E3/E4a/E4b/E5/E6; E5c e varianti in coda. Se tempo insufficiente privilegiare core e ablation, non rifiniture.
 
 ### 2.4 Criteri di selezione (da congelare prima dei risultati)
 
-Metrica primaria: macro pinball in unità originali su spatial val. Secondaria: macro pinball temporal val. Default proposto di soglia pratica: una variante è candidata a mantenimento se riduce la media primaria di almeno 1% relativo e non peggiora la media temporale oltre 1% relativo; per il confronto di seed usare `d_s=metric_ref_s-metric_candidate_s` con seed appaiati, riportare media, std campionaria e segno delle 3 differenze. Richiedere miglioramento su almeno 2 dei 3 seed per un contributo stabile; se beneficio incerto, preferire modello semplice o aggiungere seed con regola dichiarata prima. Se denominatore della variazione relativa è zero, confrontare differenze assolute e dichiarare. Soglie euristiche, non test di significatività. Riferimenti deboli o non validi non giustificano conclusioni; confrontare E6 anche con LightGBM future-enabled e MLP future-enabled.
+Metrica primaria: macro pinball in unità originali sulla validazione interna (spaziale in a e c, casuale in b). Secondaria: macro pinball temporal val, solo in a e c. Default proposto di soglia pratica: una variante è candidata a mantenimento se riduce la media primaria di almeno 1% relativo e non peggiora la media temporale oltre 1% relativo; per il confronto di seed usare `d_s=metric_ref_s-metric_candidate_s` con seed appaiati, riportare media, std campionaria e segno delle 3 differenze. Richiedere miglioramento su almeno 2 dei 3 seed per un contributo stabile; se beneficio incerto, preferire modello semplice o aggiungere seed con regola dichiarata prima. Se denominatore della variazione relativa è zero, confrontare differenze assolute e dichiarare. Soglie euristiche, non test di significatività. Riferimenti deboli o non validi non giustificano conclusioni; confrontare E6 anche con LightGBM future-enabled e MLP future-enabled.
 
-Per H5/H6 e modello finale, se fattibile usare bootstrap appaiato per tile: riscampionare con replacement i 13 tile spatial val (2000 repliche, seed 2026), mantenere finestre del tile insieme, ricalcolare macro metrica per ref e variante, riportare percentile 2.5–97.5 della differenza. Applicare su seed predefinito o media delle metriche per seed, dichiarare la scelta; non trattare finestre sovrapposte come indipendenti. Con soli 13 cluster, intervalli ampi e interpretazione prudente. Temporal val: analisi per tile e periodo, non assumere indipendenza per giorno.
+Per H5/H6 e modello finale, se fattibile usare bootstrap appaiato per tile: riscampionare con replacement i tile della validazione interna (9 in a, 11 in c, tile di provenienza in b; 2000 repliche, seed 2026), mantenere finestre del tile insieme, ricalcolare macro metrica per ref e variante, riportare percentile 2.5–97.5 della differenza. Applicare su seed predefinito o media delle metriche per seed, dichiarare la scelta; non trattare finestre sovrapposte come indipendenti. Con 9–11 cluster, intervalli ampi e interpretazione prudente. Temporal val: analisi per tile e periodo, non assumere indipendenza per giorno.
 
 Se E6 non batte E5/E4b, il miglior modello semplice rimane il candidato finale. Se nessuna rete batte LightGBM, riportare e analizzare, non manipolare test o metriche. Per calibrazione, riportare sempre non calibrato, ensemble e CQR; non applicare la soglia di selection alla coverage sullo stesso calibration set usato per calcolare s. Nessuna scelta di modello dopo aver visto i test ufficiali.
 
 ## 3. Metriche e aggregazioni
 
-Tutte le metriche di reporting su scala originale dopo inverse transform. `y[N,3,3]`, `pred[N,3,3,3]`, `valid[N,3,3]`, `last[N,3]`; ordine indici NDVI/GNDVI/EVI e quantili .1/.5/.9. Per ogni cella (passo h, indice k), selezionare coppie valide, contare n. Se n=0 restituire NaN e count 0; non nascondere. Pred non finita su target valido invalida la run. Calcolare statistiche su tutte le righe, non medie batch. Pesi uguali per celle per la macro pinball, non per tile (tile macro come diagnostica separata). Nei file attuali target risultano completi secondo il piano; implementare comunque la mask.
+Tutte le metriche di reporting su scala originale dopo inverse transform. Le **metriche ufficiali** si calcolano solo con `metrics()` dello script dei docenti (`metrics.py`, copiato invariato in `src/official_metrics.py`): per split e per indice, su tutti gli item (finestra, passo) validi dello split. Un item è escluso se il target è NaN (`target_mask`) o se `abs(target) > 1`. Input: `pred[N,3,3,Q]` con quantili crescenti .1/.5/.9, `target[N,3,3]` con NaN dove mancante, `naive[N,3]` da `last_observation()` sugli array grezzi `history`/`history_mask`. Ordine indici NDVI/GNDVI/EVI. Pred non finita su target valido fa fallire lo script e invalida la run. Lo script restituisce anche `*_std`, deviazione standard di popolazione sugli item.
 
-| Metrica | Formula per cella su n target validi | Interpretazione |
+| Metrica | Formula sugli item validi di uno split e un indice | Interpretazione |
 |---|---|---|
+| MSE / RMSE | mean((y-q50)^2), sua radice | minore è meglio, più sensibile errori grandi |
 | MAE | mean(abs(y-q50)) | minore è meglio |
-| RMSE | sqrt(mean((y-q50)^2)) | minore è meglio, più sensibile errori grandi |
 | WMAPE | sum(abs(y-q50))/sum(abs(y)) | minore è meglio; frazione, ×100 se riportata percentuale |
-| MASE provvisorio | MAE(q50)/MAE(last) sulle stesse righe/cella | <1 batte la persistenza |
+| MASE | MAE(q50)/MAE(last) sugli stessi item; last = ultimo valore valido nella storia, uguale per i 3 passi | <1 batte la persistenza; E0a = 1 per costruzione |
 | Pinball(tau) | mean(max(tau*(y-q),(tau-1)*(y-q))) | minore è meglio |
-| Pinball mean | mean delle tre pinball | minore è meglio |
-| CRPS provvisorio | mean(0.4 L10 + 0.8 L50 + 0.4 L90) | approssimazione trapezoidale limitata a .1–.9 |
+| Pinball loss | media sugli item della **media** sui 3 quantili | minore è meglio |
+| CRPS | media sugli item di 2·trapz(pinball, [.1,.5,.9]) = 0.4 L10 + 0.8 L50 + 0.4 L90 | approssimazione limitata a .1–.9, non CRPS esatto |
 | Coverage | mean(q10<=y<=q90) | vicino a .8, non massimizzare |
-| Width | mean(q90-q10) | interpretare con coverage/pinball |
-| Crossing rate | mean(q10>q50 OR q50>q90) | deve essere 0 dopo postprocessing dichiarato |
+| Interval width | mean(q90-q10) | interpretare con coverage/pinball |
+| Crossing rate | mean(any(q_i > q_{i+1})) | 0 per costruzione nelle reti; LightGBM: dichiarare sort o no |
 
-MASE e CRPS: implementazioni provvisorie ispirate al codice pubblico [ArCo / AgriMatNet](https://github.com/arco-group/ndvi-forecasting/blob/main/agrimatnet/test_quantile_ablation.py), da sostituire/adeguare appena arriva script ufficiale. MASE qui è un rapporto rispetto alla persistenza sullo stesso split, non necessariamente il MASE classico con denominatore da in-sample naive. CRPS teorico = 2 integrale della pinball sui quantili 0–1, tre quantili non determinano l'intera distribuzione; il trapezio sulle sole .1,.5,.9 non integra le code, non chiamarlo CRPS esatto. Denominatori nulli: NaN con warning e n, nessun epsilon nascosto. Per confronto ufficiale adeguare aggregazione esattamente allo script del docente e versionare; per confronto interno usare implementazione identica per tutte le run.
+Il CRPS teorico è 2 volte l'integrale della pinball sui quantili da 0 a 1: tre quantili non determinano la distribuzione e il trapezio non integra le code. Il Winkler Score non è nello script e non si riporta. Denominatori nulli: lo script restituisce NaN, da riportare insieme a n.
 
-Macro pinball raw = media delle 9 celle h×k, ogni cella media dei 3 quantili. Per altre metriche: riportare per cella e, per tabella ufficiale per indice, ricalcolare sulle righe dei tre passi concatenate (es. RMSE pooled, non media delle RMSE per passo; WMAPE e MASE dai numeratori/denominatori pooled). Se si mostra macro RMSE/media celle etichettarla distintamente. Reporting completo split×indice×step, conteggi, per quantile, pooled per indice. Coverage per quantile: riportare anche frequenza `y<=q_tau` (calibrazione delle singole code), separata dall'intervallo. Eventuale Winkler/interval score non ufficiale finché non confermato.
+**Diagnostiche nostre (non ufficiali).** Macro pinball di selezione = media sui 3 indici del `pinball_loss` ufficiale. Con target completi coincide con la media delle 9 celle passo×indice. Per analisi: stesse formule per passo, per bin di anticipo, per tile e stagione, frequenza `y<=q_tau` per coda. Calcolare su tutte le righe, non medie di batch; float64. Etichettarle sempre come diagnostiche, distinte dalla tabella ufficiale.
 
 ### 3.1 Fixture numeriche (test automatici)
 
-Caso semplice: y=0.6, last=0.5, q=[0.4,0.55,0.7]. MAE=0.05, RMSE=0.05, WMAPE=0.05/0.6, MASE=0.5, coverage=1, width=0.3. Pinball q10=0.02, q50=0.025, q90=0.01; mean=0.018333..., CRPS trapz=0.032. Testare inoltre target identico alla previsione, quantili asimmetrici, target esattamente su bound, mask con NaN, zero denominatore, shape B=1, scaling lineare e CQR score negativo. Tolleranza float appropriata (es. 1e-6).
+Caso semplice: y=0.6, last=0.5, q=[0.4,0.55,0.7]. MAE=0.05, RMSE=0.05, WMAPE=0.05/0.6, MASE=0.5, coverage=1, width=0.3. Pinball q10=0.02, q50=0.025, q90=0.01; mean=0.018333..., CRPS=0.032. Gli stessi numeri devono uscire sia dal wrapper sia da `official_metrics.metrics()`. Inoltre: E0a con q50=last dà MASE=1; un target con `abs(y)>1` viene escluso. Testare inoltre target identico alla previsione, quantili asimmetrici, target esattamente su bound, mask con NaN, zero denominatore, shape B=1, scaling lineare e CQR score negativo. Tolleranza float appropriata (es. 1e-6).
 
 ## 4. Esperimenti obbligatori: definizioni e controlli
 
@@ -174,7 +174,7 @@ E7: riempimento solo con ultimo valore reale precedente all'interno della storia
 
 ### 6.1 Freeze e refit equo
 
-Prima dei test ufficiali, congelare modello scelto, config, scaler policy, metriche, seed, split, budget di epoche/alberi e postprocessing. Default Roadmap: refit sui 71 tile non calibration, tutti gli anni ammessi (incluso 2020); scaler ricalcolato sul refit; epoche fissate dalla mediana delle best epoch di tuning; nessun early stopping sulla calibration o test. Persistence residual quantiles e LightGBM rifittati sullo stesso subset. In alternativa riusare checkpoint fit, ma stessa scelta per tutti e documentarla. I punteggi validation del tuning non sono i punteggi del refit; non ricalcolare una validation ormai vista come se fosse indipendente. Report delle ablation rimane su split originali.
+Prima dei test ufficiali, congelare modello scelto, config, scaler policy, metriche, seed, split, budget di epoche/alberi e postprocessing. Default Roadmap: refit su tutte le finestre filtrate non di calibrazione (22 tile/49.872 finestre in a, 55.298 in b e c), tutti gli anni ammessi (incluso 2020); scaler ricalcolato sul refit; epoche fissate dalla mediana delle best epoch di tuning; nessun early stopping sulla calibration o test. Persistence residual quantiles e LightGBM rifittati sullo stesso subset. In alternativa riusare checkpoint fit, ma stessa scelta per tutti e documentarla. I punteggi validation del tuning non sono i punteggi del refit; non ricalcolare una validation ormai vista come se fosse indipendente. Report delle ablation rimane su split originali.
 
 ### E10a — Ensemble di seed
 
@@ -182,12 +182,12 @@ Prima dei test ufficiali, congelare modello scelto, config, scaler policy, metri
 
 ### E10b — Conformalized Quantile Regression
 
-Fit dei soli 9 coefficienti s su calibration tile riservati, per step/indice. Usare predizioni raw ensemble e target validi, score `max(q10-y,y-q90)`, `k=ceil((n+1)*0.8)` e k-esimo ordinato, non `np.quantile` con interpolazione. Correggere estremi simmetricamente `[q10-s,q90+s]`, mediana immutata; se s negativo può restringere, proiettare estremi a q50 solo se necessario (vedi Architecture §4), loggare. Nessun tuning del livello per inseguire 80%. Esempio n=9: k=8, scegliere ottavo score; se n=3 k=4 non disponibile finitamente. Salvare count, k, score, s, ordine, hash modello/calibration e percentuale di crossing. Misurare coverage/width/pinball/CRPS prima e dopo su test ufficiale solo alla fine, entrambi risultati riportati. La coverage sulla calibration usata per stimare s non è una validazione indipendente. Dipendenza fra finestre e shift limitano la garanzia classica; riportare per tile e orizzonte effettivo, non affermare 80% garantito su OOD. CQR non calibra q50 né singole code necessariamente.
+Fit dei soli 9 coefficienti s per step/indice: sui 9 tile di calibrazione in opzione (a); sulla validazione interna in (b) e (c), dichiarando la copertura ottimistica. Usare predizioni raw ensemble e target validi, score `max(q10-y,y-q90)`, `k=ceil((n+1)*0.8)` e k-esimo ordinato, non `np.quantile` con interpolazione. Correggere estremi simmetricamente `[q10-s,q90+s]`, mediana immutata; se s negativo può restringere, proiettare estremi a q50 solo se necessario (vedi Architecture §4), loggare. Nessun tuning del livello per inseguire 80%. Esempio n=9: k=8, scegliere ottavo score; se n=3 k=4 non disponibile finitamente. Salvare count, k, score, s, ordine, hash modello/calibration e percentuale di crossing. Misurare coverage/width/pinball/CRPS prima e dopo su test ufficiale solo alla fine, entrambi risultati riportati. La coverage sulla calibration usata per stimare s non è una validazione indipendente. Dipendenza fra finestre e shift limitano la garanzia classica; riportare per tile e orizzonte effettivo, non affermare 80% garantito su OOD. CQR non calibra q50 né singole code necessariamente.
 
 ## 7. Analisi finali da produrre (senza nuovi tuning)
 
-1. Tabella ufficiale per ID, OOD-S, OOD-T, indice: RMSE/MAE/WMAPE/MASE/CRPS/pinball/coverage, width aggiuntiva. Stesso insieme sample_id, stessi giorni e scale per tutti. Benchmark dei docenti solo se stessa release/protocollo e target; paper AgriMatNet NDVI-only non è confronto diretto con nostro multi-index.
-2. Ablation table su validation spaziale e temporale: media±std campionaria seed, differenze appaiate, parametri e tempo. Etichettare optional/not run, no cells inventate.
+1. Tabella ufficiale per ID, OOD-S, OOD-T, indice, prodotta solo con lo script dei docenti: RMSE/MAE/WMAPE/MASE/CRPS/pinball/coverage/width, con `*_std`. Stesso insieme sample_id, stessi giorni e scale per tutti. Benchmark dei docenti solo se stessa release/protocollo e target; paper AgriMatNet NDVI-only non è confronto diretto con nostro multi-index.
+2. Ablation table sulla validazione interna (e temporale in a e c): media±std campionaria seed, differenze appaiate, parametri e tempo. Etichettare optional/not run, no cells inventate.
 3. Lead time effettivo (giorni dall'ultimo indice): bin prefissati 1–7, 8–14, 15–21, 22–30, 31–60, >60; n per bin, pinball/RMSE/coverage/width; se n molto piccolo, riportare n e non trarre conclusioni forti. Anche passo 1/2/3 separato. Non confondere orizzonte nominale 14 con date reali.
 4. Per stagione: mese o trimestre della query da timestamp, conteggi; per tile: macro metrica per tile e distribuzione; clima solo analisi se disponibile (OOD-S unknown secondo piano). Mai usare questi gruppi per scegliere il modello dopo test.
 5. Plot quantili su esempi predefiniti (seed 2026, 2 finestre casuali per bin non vuoto su split selezionato), history reale, predizioni alle tre date effettive, q10–q90 e target. Eventuale traiettoria giornaliera non supervisionata direttamente etichettata come tale; evitare di applicare CQR per passo a giorni non associati a un passo ufficiale.
@@ -219,7 +219,7 @@ Tabella finale (generare una riga per modello/split/indice):
 |---|---|---|---:|---|---|---|---|---|---|---|---|
 | — | — | — | — | — | — | — | — | — | — | — | — |
 
-`*` etichettare implementazione ufficiale o approssimazione. Non riempire con valori preliminari della collega ottenuti su altro split. In un report ufficiale indicare se MASE/CRPS differiscono dalla versione interna.
+`*` CRPS dello script ufficiale (trapezio su .1/.5/.9). Non riempire con valori preliminari della collega ottenuti su altro split o su train non filtrato.
 
 ## 9. Ordine esecuzione e criteri di stop
 
@@ -229,4 +229,4 @@ Tabella finale (generare una riga per modello/split/indice):
 - Congelare vincitore e fare refit/ensemble/CQR; valutazione finale una volta con configurazioni già definite. Se cambia protocollo ufficiale o si trova bug, documentare motivo e rieseguire con correzione coerente per tutti; non selezionare in base a test.
 - Chiudere quando esistono risultati riproducibili e spiegazione H1–H7 con limiti. La qualità del progetto non dipende dalla vittoria di AgroMixer: una GRU o LightGBM migliori sono risultati scientificamente validi.
 
-**Questioni non ancora risolte:** release e conteggi, uso feature derivate/nubi e modalità date target, zeri vento, script ufficiale MASE/CRPS e benchmark esatto. Le analisi pregresse del gruppo non sono state replicate integralmente; questo documento è il piano da eseguire, non un report di risultati.
+**Questioni non ancora risolte:** scaler di riferimento e 40 finestre di differenza, uso feature derivate/nubi, tipo di split dei docenti, zeri vento, benchmark esatto. Risolte dall'email dei docenti: release (filtro sui 31 tile), 2020, split ID, script delle metriche, formato del test nascosto. Le analisi pregresse del gruppo non sono state replicate integralmente; questo documento è il piano da eseguire, non un report di risultati.

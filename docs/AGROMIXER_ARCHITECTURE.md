@@ -29,12 +29,12 @@ Ipotesi: la vegetazione ha uno storico molto sparso, mentre il meteo presenta di
 
 | Split logico | Cartella | Conteggio locale riportato | Ruolo |
 |---|---|---:|---|
-| train | `train_multi_output_clear_sky` | 104699 | fit, validation interne, calibrazione |
+| train | `train_multi_output_clear_sky` | 104699 (55.298 dopo il filtro sui 31 tile crop ≥ 60%) | fit, validation interne, calibrazione, solo sui tile filtrati |
 | id | `val_chopped_multi_output_clear_sky` | 3336 | test finale |
 | ood-s | `ood-s_chopped_multi_output_clear_sky` | 25576 | test spaziale finale |
 | ood-t | `ood-t_chopped_multi_output_clear_sky` | 6511 | test temporale finale |
 
-Il professore ha corretto il periodo train a **2017–2020** (comunicazione del gruppo). Le slide originali indicano 55338 campioni train, 25619 OOD-S e 6512 OOD-T; il piano locale riporta i conteggi sopra, ancora da confermare come release ufficiale. Gli split secondo `PIANO_AZIONE.md` non condividono i CSV sorgente, mentre ID e OOD-T condividono tile con train ma non minicubi. Non è una verifica indipendente della non sovrapposizione geografica. Non usare test per selezione, normalizzazione, stima di residui o calibrazione. I dettagli del nuovo split interno sono in Roadmap §3.
+Il professore ha corretto il periodo train a **2017–2020** (comunicazione del gruppo). Le slide originali indicano 55338 campioni train, 25619 OOD-S e 6512 OOD-T. L'email dei docenti chiarisce che il train va filtrato sui tile con almeno il 60% di terreno coltivabile (`train_tiles_crop60.txt`), da cui le 55.298 finestre; i test non si filtrano. `val_chopped` è lo split ID. Gli split secondo `PIANO_AZIONE.md` non condividono i CSV sorgente, mentre ID e OOD-T condividono tile con train ma non minicubi. Non è una verifica indipendente della non sovrapposizione geografica. Non usare test per selezione, normalizzazione, stima di residui o calibrazione. I dettagli del nuovo split interno sono in Roadmap §3.
 
 ### 1.2 Mappa delle feature raw (zero-based)
 
