@@ -1,0 +1,63 @@
+# Configurazione base: default di tutti gli esperimenti.
+#
+# Ogni esperimento (configs/e*.yaml) dichiara `extends: base.yaml` e sovrascrive solo le
+# chiavi che cambia; la run salva il YAML risolto. Chiavi sconosciute = errore
+# (vedi src/config.py). Path sempre relativi alla radice della repo.
+# Nessuna config può attivare input vietati: future_noise, nubi future, indici futuri.
+
+protocol_version: 3
+
+data:
+  source: real                      
+
+paths:
+  data_root: DATA
+  splits: splits/splits.json
+  scaler: runs/scaler_fit.json
+  runs: runs
+
+split:
+  tile_list: splits/train_tiles_crop60.txt   # filtro crop >= 60%, solo train
+  option: a                        
+  seed: 42
+  quotas: {fit: 0.70, val: 0.20, cal: 0.10}
+  force_fit_min_share: 0.10         # tile con >= 10% delle finestre sempre nel fit
+  temporal_cutoff: '2019-06-01'
+  temporal_policy: strict_nonoverlap
+
+preprocessing:
+  weather_scaler: standardization_arcsinh
+  vegetation_scaler: standardization
+  target_scaler: standardization
+  eps: 0.00001
+  missing_fill: zero
+  use_past_clouds: false            
+  use_future_clouds: false
+
+model:
+  name: agromixer
+  use_future_weather: true
+  scales: [1, 3, 7]
+  veg_hidden: 64
+  gru_hidden: 64
+  horizon_dim: 16
+  shared_hidden: 128
+  dropout: 0.1
+  fusion: attention
+  residual: true
+  lateral: false
+
+train:
+  batch_size: 256
+  max_epochs: 60
+  patience: 8
+  lr: 0.001
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  seed: 42
+  early_stop_metric: val_pinball_raw_macro   # media sui 3 indici di official pinball_loss
+
+metrics:
+  implementation: official 
+  target_threshold: 1.0
+  quantiles: [0.1, 0.5, 0.9]

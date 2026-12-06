@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forecasting-vegetation-health"
+version = "0.1.0"
+description = "Previsione probabilistica di NDVI, GNDVI ed EVI da serie GreenEarthNet (AgroMixer), gruppo 6"
+readme = "README.md"
+requires-python = ">=3.11"
+# Tenere allineato con requirements.txt, che resta il riferimento per l'installazione.
+dependencies = [
+    "torch>=2.1",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scikit-learn>=1.3",
+    "lightgbm>=4.0",
+    "pyyaml>=6.0",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "ruff>=0.4",
+]
+
+# Il pacchetto si chiama `src` (import `from src.contracts import ...`, `python -m src.<modulo>`).
+[tool.setuptools.packages.find]
+include = ["src", "src.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["DATA", "runs", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

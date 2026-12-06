@@ -1,0 +1,41 @@
+# --- Dati e output -------------------------------------------
+/DATA/
+# Checkpoint, cache, predizioni, log e scaler di ogni run
+/runs/*
+!/runs/README.md
+# Checkpoint fuori da runs/
+*.pt
+*.pth
+*.ckpt
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- Ambienti virtuali ------------------------------------------------------
+.venv/
+venv/
+env/
+
+# --- Notebook -----------------------------------------------------------------
+.ipynb_checkpoints/
+
+# --- File locali e di sistema ----------------------------------------------
+.env
+.env.*
+.DS_Store
+__MACOSX/
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+*~
