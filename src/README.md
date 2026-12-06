@@ -1,0 +1,16 @@
+# src/
+
+Codice del progetto, importabile come pacchetto (`python -m src.<modulo>`). Struttura e responsabilità: [Roadmap §1 e §11](../docs/AGROMIXER_ROADMAP.md).
+
+| Percorso | Contenuto | Owner |
+|---|---|---|
+| `contracts.py` | Contratto comune: `Batch`, `QuantileModel`, `TargetScaler`, `gather_days`, controlli. Si scrive insieme nella riunione iniziale | tutti |
+| `data/` | Schema, audit, split, scaler, dataset, collate, feature | A |
+| `models/` | Testa a quantili, MLP, GRU, piramide, attenzione, AgroMixer, factory | B |
+| `fakes/` | Sostituti per sviluppo e test, mai nei risultati | chi non è owner dell'area |
+| `losses.py`, `train.py`, `predict.py` | Pinball loss, loop di training, inferenza senza etichette | B |
+| `official_metrics.py` | Copia **invariata** di `metrics.py` dei docenti | C |
+| `metrics.py`, `baselines.py`, `calibrate.py`, `evaluate.py`, `report.py` | Wrapper delle metriche, E0a/E0b, ensemble e CQR, valutazione finale, report | C |
+| `config.py`, `reproducibility.py` | Config YAML risolta, seed e versioni | A |
+
+Regole: un'unica implementazione per scaler, metriche, split, pooling, head e loop. Nessun path assoluto. Solo `evaluate.py` legge gli split ufficiali.

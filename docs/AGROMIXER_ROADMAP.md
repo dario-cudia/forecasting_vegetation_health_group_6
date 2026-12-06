@@ -220,7 +220,7 @@ Output `manifest.json`: versione schema, cartella, lista file/hash SHA-256, nume
 
 ### 3.2 Split interno sui 31 tile filtrati
 
-Prima si filtra il train con `splits/train_tiles_crop60.txt` (55.298 finestre). Poi si applica l'**opzione (a)**, scelta dal gruppo il 06/12/2026 e registrata in `docs/protocol_decisions.md`: fit 13 tile, validazione spaziale 9 tile (12.200 finestre, 22%), calibrazione 9 tile (5.426, 10%). Conteggi e liste dei tile sono in [PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2. L'opzione non si cambia dopo aver visto le metriche. Le opzioni scartate (b, casuale per finestre; c, per tile senza calibrazione) e il motivo sono nello stesso punto del piano.
+Prima si filtra il train con `splits/train_tiles_crop60.txt` (55.298 finestre). Poi si applica l'**opzione (a)**, scelta dal gruppo il 06/12/2026 e registrata in `docs/protocol_decisions.md`: fit 13 tile, validazione spaziale 9 tile (12.200 finestre, 22%), calibrazione 9 tile (5.426, 10%). Conteggi e liste dei tile sono in [PIANO_AZIONE.md](PIANO_AZIONE.md), protocollo punto 2. L'opzione non si cambia dopo aver visto le metriche. Le opzioni scartate (b, casuale per finestre; c, per tile senza calibrazione) e il motivo sono nello stesso punto del piano.
 
 Algoritmo: ordinare alfabeticamente i 31 tile, permutarli con `numpy.random.default_rng(42).permutation(31)`, mettere nel fit i tile con almeno il 10% delle finestre (`29SND`, `31TBF`, `29TQF`). Assegnare gli altri, nell'ordine della permutazione, al gruppo con massimo deficit relativo `(quota·N − assegnate)/(quota·N)`; a parità vince fit, poi val, poi cal. Un test riproduce le liste di PIANO_AZIONE. Dentro i tile di fit:
 

@@ -2,7 +2,7 @@
 
 **Revisione 4 · 6 dicembre 2026 · proposta da discutere nel gruppo** · *Aggiornamento 06/12/2026: split interno deciso, opzione (a).*
 **Novità della revisione 4:** recepisce l'email dei docenti, cioè il filtro sui 31 tile, lo script ufficiale delle metriche e il formato del test nascosto. Cambiano tre pacchetti e il totale resta di 47 ore a testa (§10.1).
-**Sostituisce, se approvata:** `Proposta_divisione_lavoro_AgroMixer_v2.pdf` e la sezione "Divisione del lavoro" di [PIANO_AZIONE.md](../PIANO_AZIONE.md) e di [Roadmap §11](AGROMIXER_ROADMAP.md).
+**Sostituisce, se approvata:** `Proposta_divisione_lavoro_AgroMixer_v2.pdf` e la sezione "Divisione del lavoro" di [PIANO_AZIONE.md](PIANO_AZIONE.md) e di [Roadmap §11](AGROMIXER_ROADMAP.md).
 **Non cambia:** architettura, protocollo, esperimenti e gate restano quelli di [Architettura](AGROMIXER_ARCHITECTURE.md), [Roadmap](AGROMIXER_ROADMAP.md) ed [Esperimenti](AGROMIXER_EXPERIMENTS.md).
 
 ## 0. In breve
@@ -249,7 +249,7 @@ A è più carico in settimana 1 di proposito: lo snapshot reale toglie a B e C l
 
 **Ordine di pubblicazione di B:** testa a quantili e pinball loss entro metà settimana, scheletro del loop entro fine settimana. Sono i due moduli da cui dipende il prestito di A.
 
-**Prima di iniziare la settimana:** fatto. Il gruppo ha scelto l'opzione di split (a) il 06/12/2026 ([PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2), registrata in `docs/protocol_decisions.md`.
+**Prima di iniziare la settimana:** fatto. Il gruppo ha scelto l'opzione di split (a) il 06/12/2026 ([PIANO_AZIONE.md](PIANO_AZIONE.md), protocollo punto 2), registrata in `docs/protocol_decisions.md`.
 
 **A fine settimana:** contratto testato su tutti i fake. Snapshot reale v0 nell'archivio condiviso. B mostra un training che scende verso l'oracolo sul sintetico. C mostra che il wrapper coincide con lo script ufficiale e il report sulla run finta. A consegna manifest e split congelati.
 
@@ -359,7 +359,7 @@ Per l'orale vale una sola regola: ognuno deve saper rispondere su qualunque part
 1. Dove girano le run (GPU locale, Colab, altro) e quale archivio condiviso usare per `runs/`.
 2. Se riscrivere lo storico git per togliere i ~1 GB di `DATA/`. È irreversibile e richiede un nuovo clone per tutti. In alternativa basta toglierli dall'indice e accettare lo storico pesante.
 3. Chi è A, chi è B e chi è C.
-4. ~~Quale opzione di split interno usare: (a), (b) o (c).~~ **Deciso il 06/12/2026: opzione (a)**, con 13 tile di fit, 9 di validazione spaziale e 9 di calibrazione ([PIANO_AZIONE.md](../PIANO_AZIONE.md), protocollo punto 2).
+4. ~~Quale opzione di split interno usare: (a), (b) o (c).~~ **Deciso il 06/12/2026: opzione (a)**, con 13 tile di fit, 9 di validazione spaziale e 9 di calibrazione ([PIANO_AZIONE.md](PIANO_AZIONE.md), protocollo punto 2).
 
 ### 10.1 Cosa cambia nella revisione 4
 

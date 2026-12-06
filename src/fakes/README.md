@@ -1,0 +1,11 @@
+# src/fakes/ — sostituti per sviluppo e test
+
+Implementazioni minime con la stessa interfaccia dei moduli reali. Servono a lavorare senza aspettare i colleghi e poi restano come fixture o oracoli nei test. **Mai nei risultati.**
+
+| File previsto | Fake | Lo scrive |
+|---|---|---|
+| `synthetic.py` | F-DATA.1 batch sintetici con segnale noto, F-DATA.3 aggregati finti | B |
+| `scaler.py` | F-DATA.4 `IdentityScaler` | A |
+| `models.py` | F-MODEL.1 `DummyPersistence` | C |
+
+Si attivano solo da config esplicita (`data.source: synthetic`, `model.name: dummy_persistence`). Ogni run registra `synthetic: true/false`; `evaluate.py` rifiuta fake e run sintetiche. Catalogo completo: [Divisione del lavoro §3](../../docs/DIVISIONE_LAVORO_APPRENDIMENTO.md).
