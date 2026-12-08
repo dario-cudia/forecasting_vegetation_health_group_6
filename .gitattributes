@@ -1,0 +1,2 @@
+# Fixture generate da script e confrontate byte per byte nei test: sempre LF, su ogni sistema.
+tests/fixtures/** text eol=lf

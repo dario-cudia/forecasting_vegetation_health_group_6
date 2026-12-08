@@ -1,0 +1,107 @@
+"""Test di F-MODEL.2: cartella di una run finta (src/fakes/fake_run.py), owner C.
+
+La run finta deve avere la stessa struttura di una run vera (Esperimenti §8, Roadmap §9) e
+dichiararsi sintetica, così il report la può leggere e `evaluate.py` la può rifiutare.
+"""
+import json
+import math
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from src.contracts import INDICES, check_predictions
+from src.fakes.fake_run import MANIFEST_FIELDS, SPLITS, write_fake_run
+from src.metrics_wrapper import official_metrics, selection_metric
+
+FIXTURE = Path(__file__).parent / "fixtures" / "fake_run"
+
+
+@pytest.fixture
+def run_dir(tmp_path):
+    return write_fake_run(tmp_path / "run")
+
+
+def read_predictions(run_dir, split):
+    return pd.read_csv(run_dir / "predictions" / f"{split}.csv", dtype={"sample_id": str})
+
+
+def naive_of(table):
+    wide = table.pivot_table(index="sample_id", columns="index", values="last_raw", aggfunc="first")
+    return wide[list(INDICES)]
+
+
+def test_writes_expected_files(run_dir):
+    for name in ("run_manifest.json", "config.yaml", "epochs.csv", "metrics.json"):
+        assert (run_dir / name).is_file(), name
+    for split in SPLITS:
+        assert (run_dir / "predictions" / f"{split}.csv").is_file(), split
+
+
+def test_manifest_has_minimum_fields_and_is_synthetic(run_dir):
+    manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    missing = [f for f in MANIFEST_FIELDS if f not in manifest]
+    assert not missing
+    assert manifest["synthetic"] is True
+
+
+def test_unmeasured_values_are_null_not_zero(run_dir):
+    # Esperimenti §8: valori non misurati = NA, non 0.
+    manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["peak_memory_if_available"] is None
+
+
+def test_predictions_respect_contract(run_dir):
+    for split in SPLITS:
+        table = read_predictions(run_dir, split)
+        check_predictions(table)
+        assert table["sample_id"].str.startswith(f"{split}/").all()
+
+
+def test_some_targets_are_missing(run_dir):
+    # serve per provare che report e metriche gestiscano y_valid falso
+    table = read_predictions(run_dir, SPLITS[0])
+    assert (~table["y_valid"]).any()
+    assert table.loc[~table["y_valid"], "y_raw"].isna().all()
+
+
+def test_saved_metrics_match_official_script(run_dir):
+    saved = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    for split in SPLITS:
+        table = read_predictions(run_dir, split)
+        expected = official_metrics(table, naive_of(table))
+        for name in INDICES:
+            assert saved[split][name]["pinball_loss"] == pytest.approx(expected[name]["pinball_loss"], abs=1e-9)
+        assert saved[split]["selection_metric"] == pytest.approx(selection_metric(expected), abs=1e-9)
+
+
+def test_manifest_pinball_matches_metrics(run_dir):
+    manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    saved = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert manifest["val_spatial_pinball"] == pytest.approx(saved["val_spatial"]["selection_metric"])
+    assert manifest["val_temporal_pinball"] == pytest.approx(saved["val_temporal"]["selection_metric"])
+
+
+def test_is_deterministic(tmp_path):
+    a = write_fake_run(tmp_path / "a", seed=3)
+    b = write_fake_run(tmp_path / "b", seed=3)
+    for rel in ("run_manifest.json", "predictions/val_spatial.csv", "metrics.json"):
+        assert (a / rel).read_bytes() == (b / rel).read_bytes(), rel
+
+
+def test_committed_fixture_is_up_to_date(tmp_path):
+    # tests/fixtures/fake_run/ è generata da script: deve coincidere con una rigenerazione.
+    # Config e manifest esclusi: dipendono da configs/base.yaml, che B modifica spesso.
+    fresh = write_fake_run(tmp_path / "fresh")
+    files = ["epochs.csv", "metrics.json"] + [f"predictions/{s}.csv" for s in SPLITS]
+    for rel in files:
+        assert (FIXTURE / rel).read_bytes() == (fresh / rel).read_bytes(), (
+            f"{rel}: rigenerare con `python -m src.fakes.fake_run {FIXTURE.as_posix()}`"
+        )
+
+
+def test_epoch_log_has_finite_losses(run_dir):
+    log = pd.read_csv(run_dir / "epochs.csv")
+    assert list(log.columns) == ["epoch", "train_pinball", "val_spatial_pinball"]
+    assert log["epoch"].tolist() == list(range(1, len(log) + 1))
+    assert all(math.isfinite(v) for v in log["train_pinball"])

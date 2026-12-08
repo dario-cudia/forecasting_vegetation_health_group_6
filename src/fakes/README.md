@@ -6,6 +6,7 @@ Implementazioni minime con la stessa interfaccia dei moduli reali. Servono a lav
 |---|---|---|
 | `synthetic.py` | F-DATA.1 batch sintetici con segnale noto, F-DATA.3 aggregati finti | B |
 | `scaler.py` | F-DATA.4 `IdentityScaler` | A |
-| `models.py` | F-MODEL.1 `DummyPersistence` | C |
+| `models.py` | F-MODEL.1 `DummyPersistence` (fatto) | C |
+| `fake_run.py` | F-MODEL.2 generatore della run finta in `tests/fixtures/fake_run/` (fatto) | C |
 
 Si attivano solo da config esplicita (`data.source: synthetic`, `model.name: dummy_persistence`). Ogni run registra `synthetic: true/false`; `evaluate.py` rifiuta fake e run sintetiche. Catalogo completo: [Divisione del lavoro §3](../../docs/DIVISIONE_LAVORO_APPRENDIMENTO.md).
