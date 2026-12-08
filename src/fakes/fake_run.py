@@ -100,7 +100,8 @@ def _json_safe(value):
 
 
 def _write_json(path: Path, data) -> None:
-    path.write_text(json.dumps(_json_safe(data), indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    # newline="\n": su Windows write_text scriverebbe CRLF e la fixture (LF in git) non coinciderebbe.
+    path.write_text(json.dumps(_json_safe(data), indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
 
 
 def write_fake_run(out_dir: str | Path, seed: int = 0) -> Path:
