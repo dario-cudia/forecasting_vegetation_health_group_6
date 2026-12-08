@@ -9,8 +9,8 @@ Codice del progetto, importabile come pacchetto (`python -m src.<modulo>`). Stru
 | `models/` | Testa a quantili, MLP, GRU, piramide, attenzione, AgroMixer, factory | B |
 | `fakes/` | Sostituti per sviluppo e test, mai nei risultati | chi non è owner dell'area |
 | `losses.py`, `train.py`, `predict.py` | Pinball loss, loop di training, inferenza senza etichette | B |
-| `official_metrics.py` | Copia **invariata** di `metrics.py` dei docenti | C |
-| `metrics.py`, `baselines.py`, `calibrate.py`, `evaluate.py`, `report.py` | Wrapper delle metriche, E0a/E0b, ensemble e CQR, valutazione finale, report | C |
+| `metrics.py` | Script **invariato** dei docenti, spostato dalla radice; un test ne controlla l'hash | C |
+| `metrics_wrapper.py`, `baselines.py`, `calibrate.py`, `evaluate.py`, `report.py` | Wrapper delle metriche, E0a/E0b, ensemble e CQR, valutazione finale, report | C |
 | `config.py`, `reproducibility.py` | Config YAML risolta, seed e versioni | A |
 
 Regole: un'unica implementazione per scaler, metriche, split, pooling, head e loop. Nessun path assoluto. Solo `evaluate.py` legge gli split ufficiali.

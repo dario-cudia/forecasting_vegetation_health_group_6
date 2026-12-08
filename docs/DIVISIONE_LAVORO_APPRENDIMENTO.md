@@ -88,7 +88,7 @@ Ogni violazione solleva `ContractError` con il nome della chiave o colonna. `gat
 
 Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR), una riga per `(run_id, sample_id, query, index)`: `run_id, sample_id, query, index, target_date, horizon_days, q10, q50, q90, y_raw, y_valid, last_raw`. `query` è un intero 0…R−1, `index` una stringa fra `NDVI`, `GNDVI`, `EVI`, `target_date` una data ISO `YYYY-MM-DD`, quantili e target in scala originale.
 
-**Metriche ufficiali.** Lo script dei docenti (`metrics.py` nella radice del repository) si copia senza modifiche in `src/official_metrics.py` e fa parte del contratto. Il wrapper di C ricostruisce dalla tabella delle predizioni gli array `pred (N, 3, 3, 3)` e `target (N, 3, 3)`, con `NaN` dove `y_valid` è falso. La persistenza si ottiene da `last_observation()` sugli array grezzi del `.npz`. La metrica di selezione dei checkpoint è la media sui tre indici di `pinball_loss`.
+**Metriche ufficiali.** Lo script dei docenti è `src/metrics.py`, spostato senza modifiche dalla radice (un test ne controlla l'hash), e fa parte del contratto. Il wrapper di C, `src/metrics_wrapper.py`, ricostruisce dalla tabella delle predizioni gli array `pred (N, 3, 3, 3)` e `target (N, 3, 3)`, con `NaN` dove `y_valid` è falso. La persistenza si ottiene da `last_observation()` sugli array grezzi del `.npz`. La metrica di selezione dei checkpoint è la media sui tre indici di `pinball_loss`.
 
 **Regola:** gli stessi test di contratto girano sia sul fake sia sul modulo reale (test parametrizzati). Il modulo reale può sostituire il fake solo quando passa gli stessi test.
 
@@ -102,7 +102,7 @@ Tabella delle predizioni (formato unico per baseline, reti, ensemble e CQR), una
 | **F-DATA.4** `IdentityScaler` | `src/fakes/scaler.py` | A | A (dataset prima dello scaler vero) | scaler di C | sett. 2 |
 | **F-MODEL.1** `DummyPersistence`: q50 = last, offset fissi ±0,05 | `src/fakes/models.py` | C | C (valutatore, export), B (loop provato su un modello banale) | E0a e reti vere | resta nei test |
 | **F-MODEL.2** cartella di una run finta (`run_manifest.json`, log, predizioni) | `tests/fixtures/fake_run/` | C | C (report), A (hash e repliche) | run vere | sett. 3 |
-| ~~F-EVAL.1~~ pinball di riferimento | — | — | **Eliminato nella rev. 4:** B usa direttamente `metrics()` di `src/official_metrics.py` per selezionare il checkpoint, e lo script ufficiale fa da oracolo nei test | — | — |
+| ~~F-EVAL.1~~ pinball di riferimento | — | — | **Eliminato nella rev. 4:** B usa direttamente `selection_metric()` di `src/metrics_wrapper.py`, che chiama `metrics()` di `src/metrics.py`, per selezionare il checkpoint, e lo script ufficiale fa da oracolo nei test | — | — |
 | **F-EVAL.2** predizioni finte di 5 seed + calibrazione | `tests/fixtures/fake_predictions/` | A | C (ensemble, CQR), A (bootstrap), B (grafici) | predizioni vere | sett. 3–4 |
 | **Snapshot reale v0**: circa 1.000 finestre reali dei soli tile di fit, prodotte dal caricatore minimo con `IdentityScaler` | `runs/snapshots/real_v0/` (fuori da git, archivio condiviso) | A | B (overfit e smoke su dati reali), C (E0a su dati reali) | dataset completo con scaler di C | fine sett. 2 |
 
@@ -241,7 +241,7 @@ La settimana 4 è volutamente più leggera: lascia spazio al lavoro comune su RE
 | Ore | A | Ore | B | Ore | C |
 |---:|---|---:|---|---:|---|
 | 4 | Ambiente, `requirements.txt` provvisorio, `.gitignore`, rimozione di `DATA/` e `.DS_Store` dall'indice git, archivio condiviso per `runs/` | 3 | **F-DATA**: generatore sintetico con segnale noto, mini-NPZ, aggregati finti | 2 | **F-MODEL**: `DummyPersistence`, run finta |
-| 9 | Inventario NPZ/JSON (2), manifest, filtro dei 31 tile e split dell'opzione (a) (4), controlli su schema, date e ID disgiunti (3) | 4 | Testa a quantili e pinball loss, provate su F-DATA | 4 | Copia invariata di `metrics.py` in `src/official_metrics.py` e wrapper sulla tabella delle predizioni (2), fixture di Esperimenti §3.1 confrontate con lo script e test MASE = 1 per E0a (2) |
+| 9 | Inventario NPZ/JSON (2), manifest, filtro dei 31 tile e split dell'opzione (a) (4), controlli su schema, date e ID disgiunti (3) | 4 | Testa a quantili e pinball loss, provate su F-DATA | 4 | `metrics.py` spostato invariato in `src/metrics.py` e wrapper `src/metrics_wrapper.py` sulla tabella delle predizioni (2), fixture di Esperimenti §3.1 confrontate con lo script e test MASE = 1 per E0a (2) |
 | 1 | **F-EVAL.2**: predizioni finte di 5 seed | 3 | Scheletro del training loop su F-DATA, con la metrica di selezione presa dallo script ufficiale | 3 | Persistenza E0a su F-DATA: quantili dei residui, mediana = last |
 | | | | | 2 | **Formato del test nascosto**: mini-tile con nome a cella di latitudine e `target_mask` parziale; il valutatore li legge senza errori. Si controllano solo formato e shape |
 | 4 | **Caricatore minimo e snapshot reale v0**: un tile di fit, maschere, date, padding, verifica delle query di `32TPS`; export di circa 1.000 finestre dei tile di fit | | | | |
