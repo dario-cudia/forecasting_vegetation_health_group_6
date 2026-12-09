@@ -4,4 +4,6 @@ Test `pytest` (`python -m pytest -q`). Devono girare senza `DATA/`, usando le fi
 
 File previsti: `test_contracts.py` (stessi test su fake e moduli reali), `test_schema.py`, `test_split.py`, `test_scaling.py`, `test_collate.py`, `test_pyramid.py`, `test_causality.py`, `test_quantiles.py`, `test_losses.py`, `test_metrics.py`, `test_calibration.py`, `test_integration.py`.
 
+Già presenti per la valutazione (C): `test_metrics.py`, `test_evaluate.py` (lettore delle aree e formato del test nascosto), `test_baselines.py` (E0a), `test_report.py`, più i test dei fake F-MODEL. `area_files.py` scrive aree finte nel formato dei `.npz`/`.json` forniti, con nome a cella di latitudine e `target_mask` parziale; l'unico test che legge `DATA/` (formato di OOD-S, senza metriche) viene saltato se la cartella manca.
+
 Chi trova un bug conserva il caso minimo come test. Riferimenti: [Roadmap §1](../docs/AGROMIXER_ROADMAP.md), [Esperimenti §3.1](../docs/AGROMIXER_EXPERIMENTS.md) per le fixture numeriche delle metriche.
