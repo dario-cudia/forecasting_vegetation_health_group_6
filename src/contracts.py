@@ -238,7 +238,7 @@ def check_batch(batch: dict) -> None:
 
     # Padding solo in coda: i giorni reali sono esattamente i primi history_len + future_len.
     n_real = batch["history_len"] + batch["future_len"]
-    expected = torch.arange(L)[None, :] < n_real[:, None]
+    expected = torch.arange(L, device=n_real.device)[None, :] < n_real[:, None]
     if not torch.equal(batch["wx_valid"], expected):
         raise ContractError("wx_valid: non coincide con history_len + future_len seguiti da padding in coda")
 

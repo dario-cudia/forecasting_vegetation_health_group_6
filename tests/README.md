@@ -6,4 +6,6 @@ File previsti: `test_contracts.py` (stessi test su fake e moduli reali), `test_s
 
 Già presenti per la valutazione (C): `test_metrics.py`, `test_evaluate.py` (lettore delle aree e formato del test nascosto), `test_baselines.py` (E0a), `test_report.py`, più i test dei fake F-MODEL. `area_files.py` scrive aree finte nel formato dei `.npz`/`.json` forniti, con nome a cella di latitudine e `target_mask` parziale; l'unico test che legge `DATA/` (formato di OOD-S, senza metriche) viene saltato se la cartella manca.
 
+`test_device.py` prova la scelta del device e il contratto su GPU; i test che richiedono CUDA vengono saltati dove manca.
+
 Chi trova un bug conserva il caso minimo come test. Riferimenti: [Roadmap §1](../docs/AGROMIXER_ROADMAP.md), [Esperimenti §3.1](../docs/AGROMIXER_EXPERIMENTS.md) per le fixture numeriche delle metriche.
