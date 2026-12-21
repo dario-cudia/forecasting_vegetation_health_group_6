@@ -23,7 +23,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
@@ -35,6 +34,7 @@ import torch
 
 from src.contracts import ContractError
 from src.evaluate import HISTORY_COLUMNS, Area, sample_ids
+from src.files import write_json
 from src.metrics import TARGET_NAMES
 
 WEATHER_FEATURES = (
@@ -101,14 +101,7 @@ class Scaler:
         return pred * std[:, None] + mean[:, None]
 
     def save(self, path: str | Path) -> Path:
-        """Scrive il JSON in modo atomico: chi legge non trova mai un file a metà."""
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps({"format_version": FORMAT_VERSION, **asdict(self)}, indent=2, allow_nan=False) + "\n"
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
-        return path
+        return write_json(path, {"format_version": FORMAT_VERSION, **asdict(self)})
 
 
 def _check_axis(x: torch.Tensor, axis: int, stats: GroupStats) -> None:
