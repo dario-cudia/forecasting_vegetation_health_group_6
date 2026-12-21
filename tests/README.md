@@ -10,4 +10,6 @@ Già presenti per la valutazione (C): `test_metrics.py`, `test_evaluate.py` (let
 
 `test_scaling.py` prova lo scaler: statistiche, assenza di leakage, trasformazioni, inverse e file salvato.
 
+`test_dual_pathway.py` prova E4a/E4b. `test_causality.py` vale per tutti i modelli ricorrenti: per E3, E5 ed E6 basta aggiungere una voce in `MODELS`. Ingressi e testa minima finta sono in `recurrent_inputs.py`.
+
 Chi trova un bug conserva il caso minimo come test. Riferimenti: [Roadmap §1](../docs/AGROMIXER_ROADMAP.md), [Esperimenti §3.1](../docs/AGROMIXER_EXPERIMENTS.md) per le fixture numeriche delle metriche.
