@@ -8,4 +8,6 @@ Già presenti per la valutazione (C): `test_metrics.py`, `test_evaluate.py` (let
 
 `test_device.py` prova la scelta del device e il contratto su GPU; i test che richiedono CUDA vengono saltati dove manca.
 
+`test_scaling.py` prova lo scaler: statistiche, assenza di leakage, trasformazioni, inverse e file salvato.
+
 Chi trova un bug conserva il caso minimo come test. Riferimenti: [Roadmap §1](../docs/AGROMIXER_ROADMAP.md), [Esperimenti §3.1](../docs/AGROMIXER_EXPERIMENTS.md) per le fixture numeriche delle metriche.
