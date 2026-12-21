@@ -1,4 +1,9 @@
 # Dipendenze del progetto
+# Indice PyTorch con CUDA: su Windows il torch di PyPI è solo CPU. Su Mac pip usa la build normale di PyPI.
+# Se torch CPU è già installato pip non lo cambia da solo:
+#   python -m pip install --upgrade --force-reinstall --no-deps torch --index-url https://download.pytorch.org/whl/cu132
+# Controllo (deve stampare True): python -c "import torch; print(torch.cuda.is_available())"
+--extra-index-url https://download.pytorch.org/whl/cu132
 torch>=2.1
 numpy>=1.24          # metrics.py gestisce sia NumPy < 2.0 (np.trapz) sia >= 2.0 (np.trapezoid)
 pandas>=2.0
