@@ -1,4 +1,4 @@
-# Fixture generate da script e confrontate byte per byte nei test: sempre LF, su ogni sistema.
+# Fixture generate da script e confrontate nei test con una rigenerazione: sempre LF, su ogni sistema.
 tests/fixtures/** text eol=lf
 # Script dei docenti, hash controllato dai test: git non deve mai convertire i fine riga.
 src/metrics.py -text

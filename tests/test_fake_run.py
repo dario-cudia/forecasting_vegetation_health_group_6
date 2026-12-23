@@ -15,6 +15,8 @@ from src.fakes.fake_run import MANIFEST_FIELDS, SPLITS, write_fake_run
 from src.metrics_wrapper import official_metrics, selection_metric
 
 FIXTURE = Path(__file__).parent / "fixtures" / "fake_run"
+# Le ultime cifre dei float cambiano tra piattaforme e versioni delle librerie (circa 1e-16).
+RTOL, ATOL = 1e-10, 1e-12
 
 
 @pytest.fixture
@@ -29,6 +31,19 @@ def read_predictions(run_dir, split):
 def naive_of(table):
     wide = table.pivot_table(index="sample_id", columns="index", values="last_raw", aggfunc="first")
     return wide[list(INDICES)]
+
+
+def assert_json_close(got, expected, where):
+    """Stessa struttura, stessi tipi e stessi valori; tolleranza solo sui float."""
+    assert type(got) is type(expected), where
+    if isinstance(expected, dict):
+        assert list(got) == list(expected), where
+        for key in expected:
+            assert_json_close(got[key], expected[key], f"{where}/{key}")
+    elif isinstance(expected, float):
+        assert got == pytest.approx(expected, rel=RTOL, abs=ATOL), where
+    else:
+        assert got == expected, where
 
 
 def test_writes_expected_files(run_dir):
@@ -91,13 +106,21 @@ def test_is_deterministic(tmp_path):
 
 def test_committed_fixture_is_up_to_date(tmp_path):
     # tests/fixtures/fake_run/ è generata da script: deve coincidere con una rigenerazione.
+    # Colonne, ID, date, interi, booleani e valori mancanti esatti; float entro RTOL e ATOL.
     # Config e manifest esclusi: dipendono da configs/base.yaml, che B modifica spesso.
     fresh = write_fake_run(tmp_path / "fresh")
-    files = ["epochs.csv", "metrics.json"] + [f"predictions/{s}.csv" for s in SPLITS]
-    for rel in files:
-        assert (FIXTURE / rel).read_bytes() == (fresh / rel).read_bytes(), (
-            f"{rel}: rigenerare con `python -m src.fakes.fake_run {FIXTURE.as_posix()}`"
-        )
+    hint = f"rigenerare con `python -m src.fakes.fake_run {FIXTURE.as_posix()}`"
+    tables = ["epochs.csv"] + [f"predictions/{s}.csv" for s in SPLITS]
+    for rel in tables:
+        got, expected = (pd.read_csv(d / rel, dtype={"sample_id": str}) for d in (fresh, FIXTURE))
+        try:
+            pd.testing.assert_frame_equal(got, expected, check_exact=False, rtol=RTOL, atol=ATOL)
+        except AssertionError as err:
+            raise AssertionError(f"{rel}: {hint}\n{err}") from None
+    got, expected = (json.loads((d / "metrics.json").read_text(encoding="utf-8")) for d in (fresh, FIXTURE))
+    assert_json_close(got, expected, f"metrics.json: {hint}\n")
+    for rel in [*tables, "metrics.json"]:
+        assert b"\r" not in (fresh / rel).read_bytes(), f"{rel}: deve essere scritto in LF"
 
 
 def test_epoch_log_has_finite_losses(run_dir):
