@@ -46,6 +46,46 @@ def assert_json_close(got, expected, where):
         assert got == expected, where
 
 
+def assert_table_close(got, expected):
+    """Stesse colonne, stessi tipi e stessi valori; tolleranza solo sulle colonne float."""
+    assert list(got.columns) == list(expected.columns)
+    # Con check_exact=False pandas applicherebbe la tolleranza anche agli interi.
+    floats = expected.select_dtypes("float").columns
+    pd.testing.assert_frame_equal(got.drop(columns=floats), expected.drop(columns=floats), check_exact=True)
+    pd.testing.assert_frame_equal(got[floats], expected[floats], check_exact=False, rtol=RTOL, atol=ATOL)
+
+
+@pytest.mark.parametrize("column, value", [
+    ("intero", 10**12 + 1),  # differenza relativa 1e-12: sotto RTOL, ma su un intero è un errore
+    ("data", "2020-04-24"),
+    ("valido", False),
+    ("reale", 0.5 + 1e-6),
+])
+def test_table_comparison_rejects_real_differences(column, value):
+    expected = pd.DataFrame({"intero": [10**12], "data": ["2020-04-23"], "valido": [True], "reale": [0.5]})
+    with pytest.raises(AssertionError):
+        assert_table_close(expected.assign(**{column: [value]}), expected)
+
+
+def test_table_comparison_rejects_different_structure():
+    expected = pd.DataFrame({"intero": [1, 2], "reale": [0.5, float("nan")]})
+    for got in (
+        expected[["reale", "intero"]],
+        expected.drop(columns="reale"),
+        expected.assign(extra=1),
+        expected.head(1),
+        expected.astype({"intero": float}),
+        expected.fillna(0.0),
+    ):
+        with pytest.raises(AssertionError):
+            assert_table_close(got, expected)
+
+
+def test_table_comparison_accepts_float_noise():
+    expected = pd.DataFrame({"intero": [10**12, 2], "reale": [0.5, float("nan")]})
+    assert_table_close(expected.assign(reale=expected["reale"] + 1e-15), expected)
+
+
 def test_writes_expected_files(run_dir):
     for name in ("run_manifest.json", "config.yaml", "epochs.csv", "metrics.json"):
         assert (run_dir / name).is_file(), name
@@ -114,7 +154,7 @@ def test_committed_fixture_is_up_to_date(tmp_path):
     for rel in tables:
         got, expected = (pd.read_csv(d / rel, dtype={"sample_id": str}) for d in (fresh, FIXTURE))
         try:
-            pd.testing.assert_frame_equal(got, expected, check_exact=False, rtol=RTOL, atol=ATOL)
+            assert_table_close(got, expected)
         except AssertionError as err:
             raise AssertionError(f"{rel}: {hint}\n{err}") from None
     got, expected = (json.loads((d / "metrics.json").read_text(encoding="utf-8")) for d in (fresh, FIXTURE))
