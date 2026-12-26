@@ -14,4 +14,6 @@ Già presenti per la valutazione (C): `test_metrics.py`, `test_evaluate.py` (let
 
 `test_calibration.py` prova ensemble (E10a) e CQR (E10b) su predizioni generate.
 
+`test_lightgbm.py` prova E0b (LightGBM) su feature finte con segnale noto; i 136 aggregati veri sono di A.
+
 Chi trova un bug conserva il caso minimo come test. Riferimenti: [Roadmap §1](../docs/AGROMIXER_ROADMAP.md), [Esperimenti §3.1](../docs/AGROMIXER_EXPERIMENTS.md) per le fixture numeriche delle metriche.
