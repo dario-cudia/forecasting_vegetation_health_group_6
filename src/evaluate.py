@@ -15,7 +15,7 @@ file sia quello del freeze e che nessuna run sia finta, fallita o di un altro sp
 i modelli su finestre senza etichette. I target si aggiungono solo per calcolare le metriche. Qui non
 si stima nulla. Ogni split si valuta una sola volta per configurazione congelata.
 
-Manifest (percorsi relativi alla sua cartella; membri e base prima di chi li usa):
+Manifest, scritto da `src.freeze` (percorsi relativi alla sua cartella; membri e base prima di chi li usa):
 
     {"format_version": 1, "synthetic": false, "commit": ..., "data_hash": ..., "split_hash": ...,
      "metric_version": SHA-256 di src/metrics.py, "target_threshold": 1.0,
@@ -75,7 +75,7 @@ OFFICIAL_SPLITS = {
     "ood-t": ("ood-t_chopped_multi_output_clear_sky", 6511),
 }
 HIDDEN = "hidden"
-_METRICS_SCRIPT = Path(__file__).with_name("metrics.py")
+METRICS_SCRIPT = Path(__file__).with_name("metrics.py")
 
 
 @dataclass(frozen=True)
@@ -255,28 +255,24 @@ class Evaluation:
     n_windows: int
 
 
-def _sha256(path: Path) -> str:
+def sha256_file(path: Path) -> str:
     if not path.is_file():
         raise FileNotFoundError(f"{path}: file mancante")
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _read_manifest(path: Path) -> dict:
-    if not path.is_file():
-        raise FileNotFoundError(f"{path}: manifest congelato mancante")
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+def _check_manifest(manifest: dict) -> None:
     missing = [f for f in FROZEN_FIELDS if f not in manifest]
     if missing:
-        raise ContractError(f"{path.name}: campi mancanti {missing}")
+        raise ContractError(f"manifest congelato: campi mancanti {missing}")
     if manifest["format_version"] != MANIFEST_VERSION:
-        raise ContractError(f"{path.name}: manifest versione {manifest['format_version']}, attesa {MANIFEST_VERSION}")
+        raise ContractError(f"manifest congelato: versione {manifest['format_version']}, attesa {MANIFEST_VERSION}")
     if manifest["synthetic"] is not False:
-        raise ContractError(f"{path.name}: manifest di run sintetiche, vietato nella valutazione finale")
-    if manifest["metric_version"] != _sha256(_METRICS_SCRIPT):
-        raise ContractError(f"{path.name}: metric_version non corrisponde a src/metrics.py")
+        raise ContractError("manifest congelato: run sintetiche, vietate nella valutazione finale")
+    if manifest["metric_version"] != sha256_file(METRICS_SCRIPT):
+        raise ContractError("manifest congelato: metric_version non corrisponde a src/metrics.py")
     if not manifest["models"]:
-        raise ContractError(f"{path.name}: nessun elemento in models, servono i modelli da valutare")
-    return manifest
+        raise ContractError("manifest congelato: nessun elemento in models, servono i modelli da valutare")
 
 
 def _run_dir(entry: dict, root: Path) -> Path:
@@ -286,7 +282,7 @@ def _run_dir(entry: dict, root: Path) -> Path:
             raise ContractError(f"{entry['run_id']}: {name} deve essere un percorso relativo")
     folder = root / entry["run_dir"]
     for name, expected in entry["files"].items():
-        if _sha256(folder / name) != expected:
+        if sha256_file(folder / name) != expected:
             raise ContractError(f"{entry['run_id']}: {name} è cambiato dopo il freeze")
     return folder
 
@@ -307,8 +303,15 @@ def _check_run(entry: dict, folder: Path, frozen: dict) -> None:
             raise ContractError(f"{entry['run_id']}: {field} {run.get(field)!r} nella run, atteso {value!r}")
 
 
-def _prepare(manifest: dict, root: Path, loaders: Mapping[str, Loader]) -> list[tuple[dict, object]]:
-    """Controlla e carica tutti i modelli prima di aprire lo split: (voce del manifest, modello)."""
+def load_frozen(
+    manifest: dict, root: Path, loaders: Mapping[str, Loader] | None = None
+) -> list[tuple[dict, object]]:
+    """Controlla il manifest e carica tutti i modelli, senza aprire gli split: (voce del manifest, modello).
+
+    `root` è la cartella del manifest. Lo usa anche il freeze: ciò che si congela è valutabile.
+    """
+    _check_manifest(manifest)
+    loaders = LOADERS if loaders is None else loaders
     ready, known = [], set()
     for entry in manifest["models"]:
         run_id, kind = entry["run_id"], entry["kind"]
@@ -326,6 +329,7 @@ def _prepare(manifest: dict, root: Path, loaders: Mapping[str, Loader]) -> list[
         elif kind == "cqr":
             _require_frozen(entry, CQR_FILE)
             model = load_cqr(_run_dir(entry, root) / CQR_FILE, split_hash=manifest["split_hash"])
+            model.check_usable(entry["base"])
         elif kind in loaders:
             folder = _run_dir(entry, root)
             _check_run(entry, folder, manifest)
@@ -359,8 +363,10 @@ def evaluate_frozen(
 ) -> Evaluation:
     """Previsioni e metriche ufficiali di tutti i modelli del manifest sulle aree di `folder`."""
     manifest_path, folder = Path(manifest_path), Path(folder)
-    manifest = _read_manifest(manifest_path)
-    models = _prepare(manifest, manifest_path.parent, LOADERS if loaders is None else loaders)
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"{manifest_path}: manifest congelato mancante")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    models = load_frozen(manifest, manifest_path.parent, loaders)
 
     areas = read_split(folder)
     if not areas:
@@ -426,7 +432,7 @@ def _run_final(args: argparse.Namespace) -> None:
     manifest = Path(args.frozen_config)
     record = {
         "split": args.split,
-        "manifest_sha256": _sha256(manifest),
+        "manifest_sha256": sha256_file(manifest),
         "commit": json.loads(manifest.read_text(encoding="utf-8"))["commit"],
         "evaluated_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }

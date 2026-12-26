@@ -50,7 +50,8 @@ class Frozen:
             model = PersistenceBaseline().fit(make_targets(last, y, split="train"))
             model.save(self.run(run_id) / "model.json", split_hash="s")
             write(self.run(run_id) / "run_manifest.json",
-                  {"run_id": run_id, "status": "completed", "synthetic": False, **SHARED})
+                  {"run_id": run_id, "experiment_id": "E0a", "seed": int(run_id[1:]), "status": "completed",
+                   "synthetic": False, **SHARED})
         cells = tuple(CqrCell(q, k, 10, 9, 0.01) for q in range(3) for k in INDICES)
         Cqr("e10a", "s", 10, cells).save(self.run("e10b") / "cqr.json")
 
@@ -79,7 +80,8 @@ class Frozen:
         """Cambia il manifest di una run e ricongela, così l'hash torna."""
         path = self.run(run_id) / "run_manifest.json"
         write(path, {**json.loads(path.read_text(encoding="utf-8")), **changes})
-        self.data["models"][0] = self.entry("s42", "persistence", "model.json", "run_manifest.json")
+        position = [m["run_id"] for m in self.data["models"]].index(run_id)
+        self.data["models"][position] = self.entry(run_id, "persistence", "model.json", "run_manifest.json")
         self.freeze()
 
     def evaluate(self, **kwargs):
@@ -243,6 +245,17 @@ def test_members_must_come_before_the_ensemble(frozen):
     frozen.freeze()
     with pytest.raises(ContractError, match="e10a"):
         frozen.evaluate()
+
+
+@pytest.mark.parametrize(("base", "s", "match"), [("s42", 0.01, "s42"), ("e10a", None, "non disponibile")])
+def test_unusable_cqr_stops_before_reading_the_split(frozen, base, s, match):
+    # Coefficienti stimati su un altro modello, oppure con troppo pochi dati.
+    cells = tuple(CqrCell(q, k, 10, 9, s) for q in range(3) for k in INDICES)
+    Cqr(base, "s", 10, cells).save(frozen.run("e10b") / "cqr.json")
+    frozen.data["models"][3] = {**frozen.entry("e10b", "cqr", "cqr.json"), "base": "e10a"}
+    frozen.freeze()
+    with pytest.raises(ContractError, match=match):
+        evaluate_frozen(frozen.path, frozen.root / "cartella_mai_letta", "hidden")
 
 
 def test_repeated_run_id_is_rejected(frozen):

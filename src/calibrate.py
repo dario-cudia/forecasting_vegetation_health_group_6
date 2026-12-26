@@ -105,17 +105,21 @@ class Cqr:
     def cell(self, query: int, index: str) -> CqrCell:
         return next(c for c in self.cells if (c.query, c.index) == (query, index))
 
+    def check_usable(self, model_run_id: str) -> None:
+        """Solleva ContractError se i coefficienti non valgono per le predizioni di `model_run_id`."""
+        if model_run_id != self.model_run_id:
+            raise ContractError(f"CQR: stimata su {self.model_run_id}, predizioni di {model_run_id}")
+        unavailable = [(c.query, c.index) for c in self.cells if c.s is None]
+        if unavailable:
+            raise ContractError(f"CQR: correzione non disponibile, troppi pochi dati, per {unavailable}")
+
     def apply(self, table: pd.DataFrame, run_id: str) -> tuple[pd.DataFrame, float]:
         """E10b: tabella corretta e quota di righe con un estremo riportato sulla mediana.
 
         Vale solo per le predizioni dello stesso modello e per i tre passi ufficiali.
         """
         table_to_arrays(table)  # una sola run, tre passi × tre indici per ogni finestra
-        if (got := _single_run(table)) != self.model_run_id:
-            raise ContractError(f"CQR: stimata su {self.model_run_id}, predizioni di {got}")
-        unavailable = [(c.query, c.index) for c in self.cells if c.s is None]
-        if unavailable:
-            raise ContractError(f"CQR: correzione non disponibile, troppi pochi dati, per {unavailable}")
+        self.check_usable(_single_run(table))
 
         by_cell = {(c.query, c.index): c.s for c in self.cells}
         s = np.array([by_cell[key] for key in zip(table["query"], table["index"], strict=True)])
