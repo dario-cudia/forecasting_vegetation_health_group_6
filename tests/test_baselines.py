@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from src.baselines import PersistenceBaseline
-from src.contracts import INDICES, check_predictions
+from src.contracts import INDICES, ContractError, check_predictions
 from src.evaluate import TARGET_COLUMNS, evaluate_split, read_area, targets_table
 from tests.area_files import write_area
 
@@ -183,3 +183,24 @@ def test_mase_is_one_on_hidden_format_area(tmp_path):
     res = evaluate_split(pred, [hidden], "hidden")
     for name in INDICES:
         assert res[name]["mase"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_saved_persistence_gives_the_same_predictions(tmp_path):
+    targets = make_targets(*residual_case())
+    model = PersistenceBaseline().fit(targets)
+    loaded = PersistenceBaseline.load(model.save(tmp_path / "e0a.json", split_hash="s"), split_hash="s")
+    assert loaded.state() == model.state()
+    pd.testing.assert_frame_equal(loaded.predict(targets, "e0a"), model.predict(targets, "e0a"))
+
+
+def test_persistence_of_another_split_is_rejected(tmp_path):
+    path = PersistenceBaseline().fit(make_targets(*residual_case())).save(tmp_path / "e0a.json", split_hash="s")
+    with pytest.raises(ContractError, match="split"):
+        PersistenceBaseline.load(path, split_hash="altro")
+
+
+def test_foreign_file_is_not_a_persistence(tmp_path):
+    path = tmp_path / "altro.json"
+    path.write_text('{"format_version": 1, "split_hash": "s"}', encoding="utf-8")
+    with pytest.raises(ContractError, match="E0a"):
+        PersistenceBaseline.load(path, split_hash="s")

@@ -10,20 +10,50 @@ Il lettore carica solo le chiavi che servono alla valutazione e non tocca mai `f
 `evaluate_split` la passa al wrapper delle metriche ufficiali con la persistenza calcolata
 sugli array grezzi.
 
-Da completare nelle settimane 3–4 (Roadmap §10): manifest congelato, rifiuto di fake e run
-sintetiche, scaler di ciascun modello.
+Valutazione finale (Roadmap §8–9): `evaluate_frozen` legge un manifest congelato, controlla che ogni
+file sia quello del freeze e che nessuna run sia finta, fallita o di un altro split, poi fa prevedere
+i modelli su finestre senza etichette. I target si aggiungono solo per calcolare le metriche. Qui non
+si stima nulla. Ogni split si valuta una sola volta per configurazione congelata.
+
+Manifest (percorsi relativi alla sua cartella; membri e base prima di chi li usa):
+
+    {"format_version": 1, "synthetic": false, "commit": ..., "data_hash": ..., "split_hash": ...,
+     "metric_version": SHA-256 di src/metrics.py, "target_threshold": 1.0,
+     "models": [
+       {"run_id": "e6_seed42", "kind": "network", "run_dir": "e6_seed42",
+        "files": {"run_manifest.json": SHA-256, "model.pt": SHA-256, ...}},
+       {"run_id": "e10a", "kind": "ensemble", "members": ["e6_seed42", ...]},
+       {"run_id": "e10b", "kind": "cqr", "base": "e10a", "run_dir": "e10b", "files": {"cqr.json": SHA-256}}]}
+
+Ogni altro `kind` ha un loader: funzione (run_dir, split_hash) -> predict, dove
+predict(finestre senza etichette, cartella dello split, run_id) -> (tabella delle predizioni, diagnostiche).
+C'è quello di E0a (`persistence`); `lightgbm_loader` aspetta gli aggregati di A, le reti l'inferenza di B.
+
+Uso:  python -m src.evaluate --frozen-config runs/final_manifest.json --split id
+      python -m src.evaluate --frozen-config runs/final_manifest.json --split hidden --folder CARTELLA
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
-from collections.abc import Sequence
+import os
+import re
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import numpy as np
 import pandas as pd
 
-from src.contracts import INDICES, ContractError
+from src.baselines import LightGBMBaseline, PersistenceBaseline
+from src.calibrate import ensemble_quantiles, load_cqr
+from src.contracts import INDICES, PREDICTION_COLUMNS, ContractError, check_predictions
+from src.files import write_json
 from src.metrics import TARGET_NAMES, last_observation
 from src.metrics_wrapper import N_STEPS, naive_from_arrays, official_metrics
 
@@ -32,6 +62,20 @@ REQUIRED_KEYS = ("history", "history_mask", "history_timestamps", "target", "tar
 HISTORY_COLUMNS = tuple(f"target_history_{name}" for name in TARGET_NAMES)
 # Colonne della tabella delle predizioni che dipendono solo dai dati (manca run_id e i quantili).
 TARGET_COLUMNS = ("sample_id", "query", "index", "target_date", "horizon_days", "y_raw", "y_valid", "last_raw")
+
+MANIFEST_VERSION = 1
+RUN_MANIFEST = "run_manifest.json"
+MODEL_FILE, CQR_FILE = "model.json", "cqr.json"  # nomi fissi nella cartella della run
+SAME_AS_FROZEN = ("data_hash", "split_hash", "metric_version")
+FROZEN_FIELDS = ("format_version", "synthetic", "commit", *SAME_AS_FROZEN, "target_threshold", "models")
+# Split ufficiali: cartella e numero di finestre della release (Esperimenti §2.1).
+OFFICIAL_SPLITS = {
+    "id": ("val_chopped_multi_output_clear_sky", 3336),
+    "ood-s": ("ood-s_chopped_multi_output_clear_sky", 25576),
+    "ood-t": ("ood-t_chopped_multi_output_clear_sky", 6511),
+}
+HIDDEN = "hidden"
+_METRICS_SCRIPT = Path(__file__).with_name("metrics.py")
 
 
 @dataclass(frozen=True)
@@ -170,3 +214,249 @@ def evaluate_split(
             f"in più {extra[:5]}{' ...' if len(extra) > 5 else ''}"
         )
     return official_metrics(predictions, naive, threshold=threshold)
+
+
+Predictor = Callable[[pd.DataFrame, Path, str], tuple[pd.DataFrame, dict]]
+Loader = Callable[[Path, str], Predictor]
+
+
+def _load_persistence(run_dir: Path, split_hash: str) -> Predictor:
+    model = PersistenceBaseline.load(run_dir / MODEL_FILE, split_hash=split_hash)
+    return lambda windows, folder, run_id: (model.predict(windows, run_id), {})
+
+
+def lightgbm_loader(features_for: Callable[[Path, pd.DataFrame], pd.DataFrame]) -> Loader:
+    """Loader di E0b. `features_for(cartella dello split, finestre)` restituisce gli aggregati causali."""
+
+    def load(run_dir: Path, split_hash: str) -> Predictor:
+        model = LightGBMBaseline.load(run_dir / MODEL_FILE, split_hash=split_hash)
+
+        def predict(windows: pd.DataFrame, folder: Path, run_id: str) -> tuple[pd.DataFrame, dict]:
+            table, crossing = model.predict(features_for(folder, windows), windows, run_id)
+            return table, {"crossing_before_sort": crossing}
+
+        return predict
+
+    return load
+
+
+LOADERS: dict[str, Loader] = {"persistence": _load_persistence}
+PENDING = {  # tipi previsti dal protocollo ma non ancora collegabili
+    "lightgbm": "mancano gli aggregati causali di A (vedi lightgbm_loader)",
+    "network": "manca l'inferenza di B",
+}
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    table: pd.DataFrame  # una riga per (run_id, indice), con tutte le metriche dello script ufficiale
+    predictions: dict[str, pd.DataFrame]  # run_id -> tabella delle predizioni del contratto
+    diagnostics: dict[str, dict]
+    n_windows: int
+
+
+def _sha256(path: Path) -> str:
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: file mancante")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _read_manifest(path: Path) -> dict:
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: manifest congelato mancante")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    missing = [f for f in FROZEN_FIELDS if f not in manifest]
+    if missing:
+        raise ContractError(f"{path.name}: campi mancanti {missing}")
+    if manifest["format_version"] != MANIFEST_VERSION:
+        raise ContractError(f"{path.name}: manifest versione {manifest['format_version']}, attesa {MANIFEST_VERSION}")
+    if manifest["synthetic"] is not False:
+        raise ContractError(f"{path.name}: manifest di run sintetiche, vietato nella valutazione finale")
+    if manifest["metric_version"] != _sha256(_METRICS_SCRIPT):
+        raise ContractError(f"{path.name}: metric_version non corrisponde a src/metrics.py")
+    if not manifest["models"]:
+        raise ContractError(f"{path.name}: nessun elemento in models, servono i modelli da valutare")
+    return manifest
+
+
+def _run_dir(entry: dict, root: Path) -> Path:
+    """Cartella della run, dopo aver verificato che i suoi file siano quelli del freeze."""
+    for name in (entry["run_dir"], *entry["files"]):
+        if PurePosixPath(name).is_absolute() or PureWindowsPath(name).is_absolute():
+            raise ContractError(f"{entry['run_id']}: {name} deve essere un percorso relativo")
+    folder = root / entry["run_dir"]
+    for name, expected in entry["files"].items():
+        if _sha256(folder / name) != expected:
+            raise ContractError(f"{entry['run_id']}: {name} è cambiato dopo il freeze")
+    return folder
+
+
+def _require_frozen(entry: dict, name: str) -> None:
+    if name not in entry["files"]:
+        raise ContractError(f"{entry['run_id']}: {name} non è fra i file congelati")
+
+
+def _check_run(entry: dict, folder: Path, frozen: dict) -> None:
+    _require_frozen(entry, RUN_MANIFEST)
+    run = json.loads((folder / RUN_MANIFEST).read_text(encoding="utf-8"))
+    if run.get("synthetic") is not False:
+        raise ContractError(f"{entry['run_id']}: run sintetica, vietata nella valutazione finale")
+    expected = {"run_id": entry["run_id"], "status": "completed", **{f: frozen[f] for f in SAME_AS_FROZEN}}
+    for field, value in expected.items():
+        if run.get(field) != value:
+            raise ContractError(f"{entry['run_id']}: {field} {run.get(field)!r} nella run, atteso {value!r}")
+
+
+def _prepare(manifest: dict, root: Path, loaders: Mapping[str, Loader]) -> list[tuple[dict, object]]:
+    """Controlla e carica tutti i modelli prima di aprire lo split: (voce del manifest, modello)."""
+    ready, known = [], set()
+    for entry in manifest["models"]:
+        run_id, kind = entry["run_id"], entry["kind"]
+        if not re.fullmatch(r"\w[\w.-]*", run_id):
+            raise ContractError(f"run_id {run_id!r}: ammessi solo lettere, cifre, punto, trattino e _")
+        if run_id in known:
+            raise ContractError(f"run_id ripetuto {run_id}")
+        needed = entry["members"] if kind == "ensemble" else [entry["base"]] if kind == "cqr" else []
+        absent = [r for r in needed if r not in known]
+        if absent:
+            raise ContractError(f"{run_id}: usa {absent}, che devono venire prima nel manifest")
+
+        if kind == "ensemble":
+            model = None
+        elif kind == "cqr":
+            _require_frozen(entry, CQR_FILE)
+            model = load_cqr(_run_dir(entry, root) / CQR_FILE, split_hash=manifest["split_hash"])
+        elif kind in loaders:
+            folder = _run_dir(entry, root)
+            _check_run(entry, folder, manifest)
+            model = loaders[kind](folder, manifest["split_hash"])
+        else:
+            raise ContractError(f"{run_id}: tipo {kind!r} non valutabile, {PENDING.get(kind, 'sconosciuto')}")
+        ready.append((entry, model))
+        known.add(run_id)
+    return ready
+
+
+def _aligned(table: pd.DataFrame, windows: pd.DataFrame, run_id: str) -> pd.DataFrame:
+    """Predizioni nell'ordine delle finestre; devono coprirle tutte e sole."""
+    key = ["sample_id", "query", "index"]
+    check_predictions(table)
+    got, expected = pd.MultiIndex.from_frame(table[key]), pd.MultiIndex.from_frame(windows[key])
+    missing, extra = expected.difference(got), got.difference(expected)
+    if len(missing) or len(extra):
+        raise ContractError(f"{run_id}: predizioni mancanti {list(missing[:3])}, in più {list(extra[:3])}")
+    quantiles = table.set_index(got)[["q10", "q50", "q90"]].reindex(expected).reset_index(drop=True)
+    return windows.assign(run_id=run_id, **quantiles)[list(PREDICTION_COLUMNS)]
+
+
+def evaluate_frozen(
+    manifest_path: str | Path,
+    folder: str | Path,
+    split: str,
+    *,
+    loaders: Mapping[str, Loader] | None = None,
+    expected_windows: int | None = None,
+) -> Evaluation:
+    """Previsioni e metriche ufficiali di tutti i modelli del manifest sulle aree di `folder`."""
+    manifest_path, folder = Path(manifest_path), Path(folder)
+    manifest = _read_manifest(manifest_path)
+    models = _prepare(manifest, manifest_path.parent, LOADERS if loaders is None else loaders)
+
+    areas = read_split(folder)
+    if not areas:
+        raise FileNotFoundError(f"{folder}: nessuna area (.npz) dello split {split!r}")
+    n_windows = sum(a.target.shape[0] for a in areas)
+    if expected_windows is not None and n_windows != expected_windows:
+        raise ContractError(f"split {split!r}: {n_windows} finestre, la release ne ha {expected_windows}")
+    truth = pd.concat([targets_table(a, split) for a in areas], ignore_index=True)
+    windows = truth.assign(y_raw=np.nan, y_valid=False)
+
+    blind: dict[str, pd.DataFrame] = {}
+    diagnostics: dict[str, dict] = {}
+    for entry, model in models:
+        run_id = entry["run_id"]
+        if entry["kind"] == "ensemble":
+            table, notes = ensemble_quantiles([blind[m] for m in entry["members"]], run_id), {}
+        elif entry["kind"] == "cqr":
+            table, projected = model.apply(blind[entry["base"]], run_id)
+            notes = {"cqr_projected": projected}
+        else:
+            table, notes = model(windows.copy(), folder, run_id)
+        blind[run_id], diagnostics[run_id] = _aligned(table, windows, run_id), notes
+
+    predictions, rows = {}, []
+    for run_id, table in blind.items():
+        predictions[run_id] = table.assign(y_raw=truth["y_raw"], y_valid=truth["y_valid"])
+        results = evaluate_split(predictions[run_id], areas, split, threshold=manifest["target_threshold"])
+        rows += [{"run_id": run_id, "split": split, "index": name, **results[name]} for name in INDICES]
+    return Evaluation(pd.DataFrame(rows), predictions, diagnostics, n_windows)
+
+
+def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
+    """Scrive la cartella della valutazione tutta insieme: se qualcosa va storto non ne resta metà."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(dir=target.parent, prefix=f".{target.name}-"))
+    try:
+        (tmp / "predictions").mkdir()
+        for run_id, table in result.predictions.items():
+            table.to_csv(tmp / "predictions" / f"{run_id}.csv", index=False, lineterminator="\n")
+        result.table.to_csv(tmp / "table.csv", index=False, na_rep="NA", lineterminator="\n")
+        record = {**record, "n_windows": result.n_windows, "diagnostics": result.diagnostics}
+        write_json(tmp / "evaluation.json", record)
+        os.rename(tmp, target)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def _run_final(args: argparse.Namespace) -> None:
+    target = Path(args.out) / args.split
+    if target.exists():
+        raise ContractError(
+            f"{target}: split già valutato. Il protocollo lo permette una sola volta; dopo un bug tecnico, "
+            "documentare il motivo in docs/protocol_decisions.md e spostare questa cartella"
+        )
+    if args.split == HIDDEN:
+        folder, expected = Path(args.folder), None
+    else:
+        name, expected = OFFICIAL_SPLITS[args.split]
+        folder = Path(args.data_root) / name
+    result = evaluate_frozen(args.frozen_config, folder, args.split, expected_windows=expected)
+
+    manifest = Path(args.frozen_config)
+    record = {
+        "split": args.split,
+        "manifest_sha256": _sha256(manifest),
+        "commit": json.loads(manifest.read_text(encoding="utf-8"))["commit"],
+        "evaluated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    write_evaluation(result, target, record)
+    summary = Path(args.results) / f"final_{args.split}.csv"
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(target / "table.csv", summary)
+    shown = ["run_id", "index", "n_items", "rmse", "mase", "pinball_loss", "crps", "coverage", "interval_width"]
+    print(result.table[shown].to_string(index=False, float_format=lambda v: f"{v:.6f}"))
+    print(f"\nscritti {target} e {summary}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m src.evaluate", description="Valutazione finale, dopo il freeze.")
+    parser.add_argument("--frozen-config", required=True, help="manifest congelato, ad es. runs/final_manifest.json")
+    parser.add_argument("--split", required=True, choices=[*OFFICIAL_SPLITS, HIDDEN])
+    parser.add_argument("--data-root", default="DATA", help="cartella degli split ufficiali")
+    parser.add_argument("--folder", help="cartella del test nascosto (solo con --split hidden)")
+    parser.add_argument("--out", default="runs/final", help="predizioni e tabella, una cartella per split")
+    parser.add_argument("--results", default="results", help="copia versionabile della tabella")
+    args = parser.parse_args(argv)
+    if (args.split == HIDDEN) != (args.folder is not None):
+        parser.error("--folder è obbligatorio con --split hidden e non ammesso con gli altri")
+    try:
+        _run_final(args)
+    except (FileNotFoundError, ContractError) as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

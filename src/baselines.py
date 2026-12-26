@@ -40,6 +40,7 @@ QUANTILE_METHOD = "linear"  # default di np.quantile
 QUANTILE_COLUMNS = ("q10", "q50", "q90")
 FEATURE_KEY = ["sample_id", "query"]
 FIT_SPLIT = "train"  # unico split da cui vengono fit e validazione interna
+E0A_FORMAT_VERSION = 1
 E0B_FORMAT_VERSION = 1
 E0B_PATIENCE = 30
 E0B_PARAMS = {
@@ -108,6 +109,23 @@ class PersistenceBaseline:
             "n_clipped_lower": sum(c["residual_q10"] > 0 for c in self._cells),
             "n_clipped_upper": sum(c["residual_q90"] < 0 for c in self._cells),
         }
+
+    def save(self, path: str | Path, *, split_hash: str) -> Path:
+        return write_json(path, {"format_version": E0A_FORMAT_VERSION, "split_hash": split_hash, "state": self.state()})
+
+    @classmethod
+    def load(cls, path: str | Path, *, split_hash: str) -> PersistenceBaseline:
+        """Rilegge gli offset e verifica che vengano dallo split `split_hash`."""
+        path = Path(path)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        state = data.get("state", {})
+        if data.get("format_version") != E0A_FORMAT_VERSION or state.get("model") != cls.name:
+            raise ContractError(f"{path.name}: non è un modello E0a scritto da src.baselines")
+        if data["split_hash"] != split_hash:
+            raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
+        model = cls()
+        model._cells = state["cells"]
+        return model
 
 
 def sort_quantiles(raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
