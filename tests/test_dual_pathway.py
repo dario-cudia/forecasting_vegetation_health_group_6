@@ -40,12 +40,23 @@ class TestContract:
         run(build(future), batch)
         assert torch.equal(batch["wx"], before)
 
-    @pytest.mark.skipif(not torch.cuda.is_available(), reason="serve una GPU con PyTorch CUDA")
-    def test_cuda_matches_cpu(self, future):
+    @pytest.mark.parametrize(
+        "accelerator",
+        [
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA non disponibile")
+            ),
+            pytest.param(
+                "mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS non disponibile")
+            ),
+        ],
+    )
+    def test_accelerator_matches_cpu(self, future, accelerator):
         model, batch = build(future), make_inputs()
         expected = run(model, batch)
-        got = run(model.to("cuda"), batch_to_device(batch, torch.device("cuda")))
-        assert got.device.type == "cuda"
+        device = torch.device(accelerator)
+        got = run(model.to(device), batch_to_device(batch, device))
+        assert got.device.type == accelerator
         torch.testing.assert_close(got.cpu(), expected, atol=1e-5, rtol=1e-4)
 
 
