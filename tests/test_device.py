@@ -1,8 +1,4 @@
-"""Test della scelta del device (src/device.py) e del contratto su GPU.
-
-I test marcati `needs_cuda` girano solo con una GPU NVIDIA e una build CUDA di PyTorch;
-altrove vengono saltati, così la suite resta verde anche su CPU e su Mac.
-"""
+"""Test della scelta del device e del contratto su CUDA e MPS."""
 import pytest
 import torch
 
@@ -10,8 +6,6 @@ from src.contracts import MODEL_INPUT_KEYS, ContractError, check_batch, check_mo
 from src.device import batch_to_device, resolve_device
 from src.fakes.models import DummyPersistence
 from tests.test_contracts import make_batch
-
-needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="serve una GPU con PyTorch CUDA")
 
 
 def set_available(monkeypatch, cuda, mps):
@@ -62,11 +56,19 @@ class TestBatchToDevice:
         assert batch["wx"].device.type == "cpu"
 
 
-@needs_cuda
-class TestContractOnCuda:
+@pytest.mark.parametrize(
+    "accelerator",
+    [
+        pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA non disponibile")),
+        pytest.param(
+            "mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS non disponibile")
+        ),
+    ],
+)
+class TestContractOnAccelerator:
     @pytest.fixture
-    def batch(self):
-        return batch_to_device(make_batch(), resolve_device("cuda"))
+    def batch(self, accelerator):
+        return batch_to_device(make_batch(), resolve_device(accelerator))
 
     def test_valid_batch_passes(self, batch):
         check_batch(batch)
@@ -76,19 +78,21 @@ class TestContractOnCuda:
         with pytest.raises(ContractError, match="wx_valid"):
             check_batch(batch)
 
-    def test_gather_days_matches_cpu(self, batch):
+    def test_gather_days_matches_cpu(self, batch, accelerator):
         got = gather_days(batch["wx"], batch["query_idx"], batch["wx_valid"])
-        assert got.device.type == "cuda"
+        assert got.device.type == accelerator
         expected = gather_days(batch["wx"].cpu(), batch["query_idx"].cpu(), batch["wx_valid"].cpu())
         torch.testing.assert_close(got.cpu(), expected)
 
-    def test_model_trains_one_step_on_cuda(self, batch):
-        model = DummyPersistence().to("cuda")
+    def test_model_trains_one_step(self, batch, accelerator):
+        model = DummyPersistence().to(resolve_device(accelerator))
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
         pred = model(**{k: batch[k] for k in MODEL_INPUT_KEYS})
-        assert pred.device.type == "cuda"
+        assert pred.device.type == accelerator
         check_model_output(pred, batch)
-        (pred[..., 1] - batch["y"]).abs().mean().backward()
+        # Residui iniziali dello stesso segno evitano che i gradienti L1 si annullino.
+        target = batch["last"][:, None, :] + 1.0
+        (pred[..., 1] - target).abs().mean().backward()
         optimizer.step()
-        assert model.shift.device.type == "cuda"
+        assert model.shift.device.type == accelerator
         assert not torch.equal(model.shift.detach(), torch.zeros_like(model.shift))

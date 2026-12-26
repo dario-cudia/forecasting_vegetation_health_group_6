@@ -237,11 +237,26 @@ class TestInverse:
         out = scaler.inverse_predictions(pred)
         assert (out[..., 1:] >= out[..., :-1]).all()
 
-    @pytest.mark.skipif(not torch.cuda.is_available(), reason="serve una GPU con PyTorch CUDA")
-    def test_works_on_cuda(self, scaler):
-        y = torch.rand(5, 3, 3)
-        out = scaler.inverse_targets(scaler.transform_targets(y.to("cuda")))
-        assert out.device.type == "cuda"
+    @pytest.mark.parametrize(
+        "accelerator",
+        [
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA non disponibile")
+            ),
+            pytest.param(
+                "mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS non disponibile")
+            ),
+        ],
+    )
+    def test_target_round_trip_on_accelerator(self, scaler, accelerator):
+        y = torch.rand(5, 3, 3, dtype=torch.float32)
+        y_device = y.to(accelerator)
+
+        scaled = scaler.transform_targets(y_device)
+        out = scaler.inverse_targets(scaled)
+
+        assert scaled.device == out.device == y_device.device
+        assert scaled.dtype == out.dtype == torch.float32
         torch.testing.assert_close(out.cpu(), y)
 
 
