@@ -1,0 +1,7 @@
+# E4b: E4a con il meteo futuro perturbato. Riferimento: E4a (H4). Esperimenti §4.
+#
+# Estende e4a_dual.yaml perché il confronto misura solo il meteo futuro: non aggiungere altre chiavi.
+extends: e4a_dual.yaml
+
+model:
+  use_future_weather: true

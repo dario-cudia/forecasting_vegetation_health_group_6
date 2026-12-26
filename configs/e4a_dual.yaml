@@ -1,0 +1,11 @@
+# E4a: due rami separati, una scala, solo meteo storico. Riferimento: E3 (H3). Esperimenti §4.
+#
+# Modello: DualPathway in src/models/gru.py. Il meteo futuro è azzerato e segnato mancante dal
+# modello; calendario e flag futuro restano. Tutto il resto viene da base.yaml.
+extends: base.yaml
+
+model:
+  name: dual_pathway
+  use_future_weather: false
+  scales: [1]           # solo meteo giornaliero
+  fusion: none          # con una scala sola non c'è nulla da fondere
