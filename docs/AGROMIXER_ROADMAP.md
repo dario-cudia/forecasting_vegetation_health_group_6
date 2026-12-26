@@ -52,7 +52,7 @@ repo/
 │   │   ├── synthetic.py              # batch sintetici con segnale noto, aggregati finti
 │   │   ├── scaler.py                 # IdentityScaler
 │   │   ├── models.py                 # DummyPersistence
-│   │   └── (metrics_ref.py eliminato nella rev. 4: l'oracolo è official_metrics.py)
+│   │   └── (metrics_ref.py eliminato nella rev. 4: l'oracolo è metrics.py)
 │   ├── data/
 │   │   ├── schema.py                 # nomi, chiavi, enum split, ordine
 │   │   ├── audit.py                  # audit raw train, manifest
@@ -70,8 +70,8 @@ repo/
 │   │   ├── agromixer.py
 │   │   └── factory.py
 │   ├── losses.py
-│   ├── official_metrics.py           # copia invariata di metrics.py dei docenti, mai modificata
-│   ├── metrics.py                    # wrapper: tabella predizioni → official_metrics.metrics(); diagnostiche per passo
+│   ├── metrics.py                    # script dei docenti, spostato invariato dalla radice, mai modificato (hash nei test)
+│   ├── metrics_wrapper.py            # wrapper: tabella predizioni → metrics.metrics(); diagnostiche per passo
 │   ├── baselines.py
 │   ├── train.py
 │   ├── predict.py
@@ -202,7 +202,7 @@ train:
   seed: 42
   early_stop_metric: val_pinball_raw_macro   # media sui 3 indici di official pinball_loss
 metrics:
-  implementation: official          # src/official_metrics.py, copia invariata di metrics.py
+  implementation: official          # src/metrics.py, script dei docenti invariato
   target_threshold: 1.0
   quantiles: [0.1, 0.5, 0.9]
 ```
@@ -245,7 +245,7 @@ Per ogni campione: costruire `veg`, `last`, `wx`, `wx_valid`, `history_len`, `fu
 
 ## 4. Fase 2 — Metriche e baseline (gate G2)
 
-`src/losses.py`: pinball normalizzata e masking, verifica ordinamento per monitoraggio. `src/official_metrics.py`: copia invariata di `metrics.py` dei docenti, con hash nel manifest; non si modifica. `src/metrics.py`: wrapper che ricostruisce dalla tabella delle predizioni `pred (N,3,3,3)` e `target (N,3,3)` con NaN dove `y_valid` è falso, chiama `last_observation()` sugli array `history`/`history_mask` grezzi del `.npz` e `metrics()` per ogni indice. Aggiunge solo diagnostiche nostre (per passo, per bin di anticipo, frequenze `y<=q_tau`), con le stesse formule. Formule/aggregazione in Experiments §3. Test: fixture di Experiments §3.1 identica fra wrapper e script; E0a con MASE = 1; target mascherati; soglia `abs(target) > 1`. Non sommare media di batch senza pesare. Test di allineamento index/quantile. Predizioni e metadati esportabili; no sort basato su ground truth.
+`src/losses.py`: pinball normalizzata e masking, verifica ordinamento per monitoraggio. `src/metrics.py`: lo script `metrics.py` dei docenti, spostato invariato dalla radice, con hash nel manifest e nei test; non si modifica. `src/metrics_wrapper.py`: wrapper che ricostruisce dalla tabella delle predizioni `pred (N,3,3,3)` e `target (N,3,3)` con NaN dove `y_valid` è falso, chiama `last_observation()` sugli array `history`/`history_mask` grezzi del `.npz` e `metrics()` per ogni indice. Aggiunge solo diagnostiche nostre (per passo, per bin di anticipo, frequenze `y<=q_tau`), con le stesse formule. Formule/aggregazione in Experiments §3. Test: fixture di Experiments §3.1 identica fra wrapper e script; E0a con MASE = 1; target mascherati; soglia `abs(target) > 1`. Non sommare media di batch senza pesare. Test di allineamento index/quantile. Predizioni e metadati esportabili; no sort basato su ground truth.
 
 Baseline E0a: ultimo indice raw, residual quantiles empirici per passo/indice stimati fit; q50 fissato a last, quantili inferiori/superiori eventualmente estesi fino a mediana e crossing loggato; baseline deterministica per point metrics. E0b: LightGBM con `objective=quantile, alpha=...` tre modelli per indice (9 totali, righe campione×giorno target), modello condiviso fra passi senza ordinali di acquisizione; feature causali e stesse informazioni delle reti, input come Experiments §4. Fit solo train interno. Sort dei tre quantili per riga se crossing e registrare tasso pre-sort. Evitare scaler/early stop su test. Riprodurre risultati interni su **nuovo split**; numeri preliminari della collega non sono test di uguaglianza né soglia da raggiungere obbligatoriamente. Baseline persistenza e LightGBM con meteo futuro ammesso sono riferimenti finali; registrare anche variante LightGBM past-only se serve a confronti diagnostici.
 

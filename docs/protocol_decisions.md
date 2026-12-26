@@ -4,7 +4,7 @@ Registro delle domande ai docenti, delle risposte e delle modifiche di configura
 
 ## Email di chiarimenti dei docenti · registrata il 06/12/2026
 
-Allegati: [`train_tiles_crop60.txt`](../train_tiles_crop60.txt) (lista dei tile di train) e [`metrics.py`](../metrics.py) (script ufficiale delle metriche). Entrambi vanno copiati senza modifiche in `splits/` e `src/official_metrics.py`, con hash nel manifest.
+Allegati: [`train_tiles_crop60.txt`](../train_tiles_crop60.txt) (lista dei tile di train) e [`metrics.py`](../src/metrics.py) (script ufficiale delle metriche). La lista va copiata senza modifiche in `splits/`; lo script è stato spostato senza modifiche in `src/metrics.py` (hash SHA-256 `c22102d4…` controllato dai test). Hash di entrambi nel manifest.
 
 | § | Risposta dei docenti | Conseguenza per il progetto | Configurazione |
 |---|---|---|---|
