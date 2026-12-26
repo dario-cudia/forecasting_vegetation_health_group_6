@@ -16,11 +16,24 @@ E10b  Conformalized Quantile Regression, livello fisso 80%. Per ogni passo e ind
 La copertura dell'80% è garantita solo se le finestre sono scambiabili. Qui si sovrappongono nel
 tempo e i test OOD vengono da altre distribuzioni: la garanzia non vale, si misura e si riporta.
 La copertura sulle stesse finestre usate per stimare s è descrittiva, non una verifica.
+
+Il comando legge le predizioni dei seed sulle finestre di calibrazione (`predictions/calibration.csv` nella
+cartella di ogni run), ne fa l'ensemble e scrive nella cartella `--out`:
+
+    cqr.json          i 9 coefficienti, letti da `src.evaluate`
+    calibration.json  gli hash dei modelli calibrati: `src.freeze` verifica che siano quelli congelati
+
+Con una sola run (ad es. LightGBM, deterministico) si calibra quella, senza `--ensemble`.
+
+Uso:  python -m src.calibrate --runs runs/e6_seed42 runs/e6_seed43 runs/e6_seed44 --ensemble e10a \\
+          --splits splits/splits.json --out runs/e10b
 """
 from __future__ import annotations
 
+import argparse
 import json
-from collections.abc import Iterable, Sequence
+import sys
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -28,12 +41,14 @@ import numpy as np
 import pandas as pd
 
 from src.contracts import INDICES, PREDICTION_COLUMNS, PREDICTION_KEY, ContractError, check_predictions
-from src.files import write_json
+from src.files import hash_files, hash_split, sha256_file, write_json
 from src.metrics_wrapper import N_STEPS, table_to_arrays
 
 QUANTILE_COLUMNS = ["q10", "q50", "q90"]
 CALIBRATION_SPLIT = "train"  # i tile di calibrazione vengono dal train, mai dagli split ufficiali
 FORMAT_VERSION = 1
+RUN_MANIFEST, CQR_FILE, RECORD_FILE = "run_manifest.json", "cqr.json", "calibration.json"
+PREDICTIONS = Path("predictions") / "calibration.csv"
 
 
 def _single_run(table: pd.DataFrame) -> str:
@@ -166,3 +181,121 @@ def load_cqr(path: str | Path, *, split_hash: str) -> Cqr:
     if data["split_hash"] != split_hash:
         raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
     return Cqr(**{**data, "cells": tuple(CqrCell(**c) for c in data["cells"])})
+
+
+def read_json(path: Path) -> dict:
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: file mancante")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_members(run_id: str, members: Sequence[str], infos: Mapping[str, dict]) -> None:
+    """I membri di un ensemble sono seed diversi dello stesso esperimento. `infos`: manifest per run_id."""
+    unknown = [m for m in members if m not in infos]
+    if unknown:
+        raise ContractError(f"{run_id}: membri {unknown} assenti dalle run indicate")
+    experiments = sorted({infos[m]["experiment_id"] for m in members})
+    if len(experiments) > 1:
+        raise ContractError(f"{run_id}: membri di esperimenti diversi {experiments}, serve lo stesso modello")
+    seeds = [infos[m]["seed"] for m in members]
+    if len(set(seeds)) < len(seeds):
+        raise ContractError(f"{run_id}: seed ripetuti fra i membri {seeds}")
+
+
+def _calibration_ids(splits: dict, path: Path) -> list[str]:
+    """Unico punto che conosce il formato di splits.json (proposta: `sample_ids` -> subset -> lista)."""
+    ids = splits.get("sample_ids", {}).get("calibration")
+    if not ids:
+        raise ContractError(f"{path.name}: manca la lista sample_ids.calibration delle finestre di calibrazione")
+    return ids
+
+
+def _read_member(folder: Path, split_hash: str) -> tuple[dict, pd.DataFrame]:
+    info = read_json(folder / RUN_MANIFEST)
+    run_id = info["run_id"]
+    if info["synthetic"] is not False:
+        raise ContractError(f"{run_id}: run sintetica, vietata nella calibrazione")
+    if info["status"] != "completed":
+        raise ContractError(f"{run_id}: status {info['status']!r}, serve una run completata")
+    if info["split_hash"] != split_hash:
+        raise ContractError(f"{run_id}: split_hash {info['split_hash']}, atteso {split_hash}")
+    path = folder / PREDICTIONS
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: predizioni sulle finestre di calibrazione mancanti")
+    table = pd.read_csv(path, dtype={"sample_id": str})
+    check_predictions(table)
+    if (got := _single_run(table)) != run_id:
+        raise ContractError(f"{path}: predizioni di {got}, attese quelle di {run_id}")
+    return info, table
+
+
+def _describe(table: pd.DataFrame) -> dict[str, float]:
+    valid = table[table["y_valid"].astype(bool)]
+    inside = (valid["q10"] <= valid["y_raw"]) & (valid["y_raw"] <= valid["q90"])
+    return {"coverage": float(inside.mean()), "width": float((valid["q90"] - valid["q10"]).mean())}
+
+
+def calibrate(
+    out: str | Path, *, runs: Sequence[str | Path], splits_path: str | Path, ensemble: str | None
+) -> tuple[Cqr, dict]:
+    """Stima la CQR sull'ensemble delle run (o sull'unica run) e scrive `cqr.json` e `calibration.json`."""
+    out, splits_path = Path(out), Path(splits_path)
+    if (out / CQR_FILE).exists():
+        raise ContractError(f"{out / CQR_FILE}: esiste già, usare un'altra cartella")
+    splits = read_json(splits_path)
+    split_hash, calibration_ids = hash_split(splits), _calibration_ids(splits, splits_path)
+
+    infos, tables, members, predictions = {}, [], {}, {}
+    for folder in map(Path, runs):
+        info, table = _read_member(folder, split_hash)
+        run_id = info["run_id"]
+        infos[run_id], members[run_id] = info, hash_files(folder)
+        predictions[run_id] = sha256_file(folder / PREDICTIONS)
+        tables.append(table)
+    if ensemble is None:
+        base, = tables
+    else:
+        check_members(ensemble, list(infos), infos)
+        base = ensemble_quantiles(tables, ensemble)
+
+    cqr = fit_cqr(base, calibration_ids, split_hash=split_hash)
+    corrected, projected = cqr.apply(base, out.name)
+    record = {
+        "base": cqr.model_run_id,
+        "members": members,
+        "predictions": predictions,
+        "split_hash": split_hash,
+        "n_windows": cqr.n_windows,
+        "descriptive": {"before": _describe(base), "after": _describe(corrected), "projected": projected},
+    }
+    write_json(out / RECORD_FILE, record)
+    cqr.save(out / CQR_FILE)
+    return cqr, record
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m src.calibrate", description="Ensemble di seed e CQR.")
+    parser.add_argument("--runs", nargs="+", required=True, help="cartelle dei seed, o di un solo modello")
+    parser.add_argument("--ensemble", help="run_id dell'ensemble, obbligatorio con più run (ad es. e10a)")
+    parser.add_argument("--splits", default="splits/splits.json")
+    parser.add_argument("--out", required=True, help="cartella di uscita; il nome è il run_id della CQR (e10b)")
+    args = parser.parse_args(argv)
+    if (len(args.runs) > 1) != (args.ensemble is not None):
+        parser.error("--ensemble va indicato con due o più run, e solo in quel caso")
+    try:
+        cqr, record = calibrate(args.out, runs=args.runs, splits_path=args.splits, ensemble=args.ensemble)
+    except (FileNotFoundError, ContractError) as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return 2
+    print(pd.DataFrame([asdict(c) for c in cqr.cells]).to_string(index=False, float_format=lambda v: f"{v:+.6f}"))
+    before, after = record["descriptive"]["before"], record["descriptive"]["after"]
+    print(f"\n{cqr.model_run_id}, {cqr.n_windows} finestre di calibrazione")
+    print(f"copertura {before['coverage']:.1%} -> {after['coverage']:.1%}, "
+          f"ampiezza {before['width']:.4f} -> {after['width']:.4f}")
+    print("copertura descrittiva, sugli stessi dati della stima: non è una verifica")
+    print(f"scritti {CQR_FILE} e {RECORD_FILE} in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

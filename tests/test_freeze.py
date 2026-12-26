@@ -48,7 +48,7 @@ def test_every_file_of_the_run_folder_is_frozen(runs):
     # Checkpoint, config e scaler sì; le predizioni di validazione stanno in una sottocartella e no.
     (runs.run("s42") / "config.yaml").write_text("a: 1\n", encoding="utf-8")
     write(runs.run("s42") / "predictions" / "val.csv", [])
-    files = read(freeze_all(runs))["models"][0]["files"]
+    files = read(freeze_all(runs, ensembles={}, cqr=[]))["models"][0]["files"]
     assert set(files) == {"config.yaml", "model.json", "run_manifest.json"}
     assert files["config.yaml"] == sha(runs.run("s42") / "config.yaml")
 
@@ -108,6 +108,24 @@ def test_ensemble_with_an_unknown_member_is_rejected(runs):
 def test_cqr_without_its_model_is_rejected(runs):
     with pytest.raises(ContractError, match="e10a"):
         freeze_all(runs, ensembles={})
+
+
+def test_model_changed_after_the_calibration_is_rejected(runs):
+    # Stesso nome ma pesi diversi: la correzione stimata prima non vale più.
+    path = runs.run("s42") / "model.json"
+    path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    with pytest.raises(ContractError, match="calibrazione.*s42"):
+        freeze_all(runs)
+
+
+def test_ensemble_other_than_the_calibrated_one_is_rejected(runs):
+    path = runs.run("e10b") / "calibration.json"
+    record = read(path)
+    del record["members"]["s43"]
+    write(path, record)
+    with pytest.raises(ContractError, match="calibrazione.*s43"):
+        freeze_all(runs)
+    assert not (runs.root / "runs" / "nuovo.json").exists()
 
 
 def test_missing_run_folder_is_an_error(runs):

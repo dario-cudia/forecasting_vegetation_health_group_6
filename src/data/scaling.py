@@ -14,20 +14,20 @@ usano: `load_scaler` li rifiuta.
 
 Uso tipico:
 
+    from src.files import hash_split
+
     scaler = fit_scaler(areas, fit_ids, split_hash=hash_split(splits))
     scaler.save("runs/scaler_fit.json")
     scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits))
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import torch
@@ -223,9 +223,3 @@ def load_scaler(path: str | Path, *, split_hash: str) -> Scaler:
         for key in ("weather", "vegetation", "target")
     }
     return Scaler(**groups, **data)
-
-
-def hash_split(splits: Mapping[str, Any]) -> str:
-    """SHA-256 del contenuto di splits.json, non dei byte: i fine riga di Windows non lo cambiano."""
-    canonical = json.dumps(splits, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

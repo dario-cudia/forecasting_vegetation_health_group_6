@@ -14,6 +14,7 @@ from src.baselines import LightGBMBaseline, PersistenceBaseline
 from src.calibrate import Cqr, CqrCell
 from src.contracts import INDICES, ContractError
 from src.evaluate import evaluate_frozen, lightgbm_loader, main, read_split, targets_table
+from src.files import hash_files
 from tests.area_files import write_area
 from tests.test_baselines import make_targets
 
@@ -54,6 +55,8 @@ class Frozen:
                    "synthetic": False, **SHARED})
         cells = tuple(CqrCell(q, k, 10, 9, 0.01) for q in range(3) for k in INDICES)
         Cqr("e10a", "s", 10, cells).save(self.run("e10b") / "cqr.json")
+        write(self.run("e10b") / "calibration.json",
+              {"base": "e10a", "members": {r: hash_files(self.run(r)) for r in ("s42", "s43")}})
 
         self.data = {
             "format_version": 1, "synthetic": False, "commit": "abc", "target_threshold": 1.0, **SHARED,
@@ -61,7 +64,7 @@ class Frozen:
                 self.entry("s42", "persistence", "model.json", "run_manifest.json"),
                 self.entry("s43", "persistence", "model.json", "run_manifest.json"),
                 {"run_id": "e10a", "kind": "ensemble", "members": ["s42", "s43"]},
-                {**self.entry("e10b", "cqr", "cqr.json"), "base": "e10a"},
+                {**self.entry("e10b", "cqr", "calibration.json", "cqr.json"), "base": "e10a"},
             ],
         }
         self.freeze()

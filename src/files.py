@@ -1,8 +1,10 @@
-"""Scrittura dei file JSON del progetto, uguale per scaler, CQR e manifest."""
+"""Scrittura dei JSON e hash dei file, uguali per scaler, CQR, freeze e valutazione."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,3 +21,21 @@ def write_json(path: str | Path, data: Any) -> Path:
     tmp.write_text(text, encoding="utf-8", newline="\n")
     os.replace(tmp, path)
     return path
+
+
+def sha256_file(path: str | Path) -> str:
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: file mancante")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def hash_files(folder: str | Path) -> dict[str, str]:
+    """SHA-256 dei file che stanno direttamente nella cartella, senza le sottocartelle."""
+    return {p.name: sha256_file(p) for p in sorted(Path(folder).iterdir()) if p.is_file()}
+
+
+def hash_split(splits: Mapping[str, Any]) -> str:
+    """SHA-256 del contenuto di splits.json, non dei byte: i fine riga di Windows non lo cambiano."""
+    canonical = json.dumps(splits, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

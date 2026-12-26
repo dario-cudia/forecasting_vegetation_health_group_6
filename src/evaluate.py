@@ -35,7 +35,6 @@ Uso:  python -m src.evaluate --frozen-config runs/final_manifest.json --split id
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -51,9 +50,9 @@ import numpy as np
 import pandas as pd
 
 from src.baselines import LightGBMBaseline, PersistenceBaseline
-from src.calibrate import ensemble_quantiles, load_cqr
+from src.calibrate import CQR_FILE, RUN_MANIFEST, ensemble_quantiles, load_cqr
 from src.contracts import INDICES, PREDICTION_COLUMNS, ContractError, check_predictions
-from src.files import write_json
+from src.files import sha256_file, write_json
 from src.metrics import TARGET_NAMES, last_observation
 from src.metrics_wrapper import N_STEPS, naive_from_arrays, official_metrics
 
@@ -64,8 +63,7 @@ HISTORY_COLUMNS = tuple(f"target_history_{name}" for name in TARGET_NAMES)
 TARGET_COLUMNS = ("sample_id", "query", "index", "target_date", "horizon_days", "y_raw", "y_valid", "last_raw")
 
 MANIFEST_VERSION = 1
-RUN_MANIFEST = "run_manifest.json"
-MODEL_FILE, CQR_FILE = "model.json", "cqr.json"  # nomi fissi nella cartella della run
+MODEL_FILE = "model.json"  # nome fisso nella cartella della run
 SAME_AS_FROZEN = ("data_hash", "split_hash", "metric_version")
 FROZEN_FIELDS = ("format_version", "synthetic", "commit", *SAME_AS_FROZEN, "target_threshold", "models")
 # Split ufficiali: cartella e numero di finestre della release (Esperimenti §2.1).
@@ -253,12 +251,6 @@ class Evaluation:
     predictions: dict[str, pd.DataFrame]  # run_id -> tabella delle predizioni del contratto
     diagnostics: dict[str, dict]
     n_windows: int
-
-
-def sha256_file(path: Path) -> str:
-    if not path.is_file():
-        raise FileNotFoundError(f"{path}: file mancante")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _check_manifest(manifest: dict) -> None:

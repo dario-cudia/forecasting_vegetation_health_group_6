@@ -118,7 +118,8 @@ python -m src.baselines --config configs/e0b_lightgbm.yaml
 python -m src.train --config configs/e2_residual_mlp.yaml --seed 42 --device auto
 python -m src.train --config configs/e6_agromixer.yaml --seed 42 --device auto
 python -m src.report --runs runs --out results/experiments.csv
-python -m src.calibrate --run-list runs/final_ensemble.json --splits splits/splits.json
+python -m src.calibrate --runs runs/e6_seed42 runs/e6_seed43 ... --ensemble e10a --splits splits/splits.json --out runs/e10b
+python -m src.freeze --runs runs/e0a runs/e6_seed42 runs/e6_seed43 ... --ensemble e10a=e6_seed42,e6_seed43,... --cqr runs/e10b
 python -m src.evaluate --frozen-config runs/final_manifest.json --split id
 python -m src.evaluate --frozen-config runs/final_manifest.json --split ood-s
 python -m src.evaluate --frozen-config runs/final_manifest.json --split ood-t

@@ -11,8 +11,9 @@ import pytest
 import torch
 
 from src.contracts import INDICES, ContractError, TargetScaler
-from src.data.scaling import WEATHER_FEATURES, Scaler, fit_scaler, hash_split, load_scaler
+from src.data.scaling import WEATHER_FEATURES, Scaler, fit_scaler, load_scaler
 from src.evaluate import Area, read_area, sample_ids
+from src.files import hash_split
 from src.metrics import TARGET_NAMES
 from tests.area_files import FEATURE_NAMES, write_area
 

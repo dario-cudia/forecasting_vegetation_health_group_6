@@ -24,18 +24,11 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from src.calibrate import CQR_FILE, RECORD_FILE, RUN_MANIFEST, check_members, read_json
 from src.config import PROJECT_ROOT
 from src.contracts import ContractError
-from src.evaluate import (
-    CQR_FILE,
-    MANIFEST_VERSION,
-    METRICS_SCRIPT,
-    RUN_MANIFEST,
-    Loader,
-    load_frozen,
-    sha256_file,
-)
-from src.files import write_json
+from src.evaluate import MANIFEST_VERSION, METRICS_SCRIPT, Loader, load_frozen
+from src.files import hash_files, sha256_file, write_json
 
 KINDS = {"E0a": "persistence", "E0b": "lightgbm"}  # ogni altro esperimento è una rete
 TARGET_THRESHOLD = 1.0  # soglia dello script ufficiale (protocol_decisions.md §5)
@@ -58,32 +51,22 @@ def code_commit(root: str | Path) -> str:
 
 
 def _entry(run_id: str, kind: str, folder: Path, root: Path) -> dict:
-    files = sorted(p for p in folder.iterdir() if p.is_file())
     return {
         "run_id": run_id,
         "kind": kind,
         "run_dir": Path(os.path.relpath(folder, root)).as_posix(),
-        "files": {p.name: sha256_file(p) for p in files},
+        "files": hash_files(folder),
     }
 
 
-def _read(folder: Path, name: str) -> dict:
-    path = folder / name
-    if not path.is_file():
-        raise FileNotFoundError(f"{path}: file mancante")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _check_members(run_id: str, members: Sequence[str], infos: Mapping[str, dict]) -> None:
-    unknown = [m for m in members if m not in infos]
-    if unknown:
-        raise ContractError(f"{run_id}: membri {unknown} assenti dalle run da congelare")
-    experiments = sorted({infos[m]["experiment_id"] for m in members})
-    if len(experiments) > 1:
-        raise ContractError(f"{run_id}: membri di esperimenti diversi {experiments}, serve lo stesso modello")
-    seeds = [infos[m]["seed"] for m in members]
-    if len(set(seeds)) < len(seeds):
-        raise ContractError(f"{run_id}: seed ripetuti fra i membri {seeds}")
+def _check_calibration(run_id: str, folder: Path, members: Sequence[str], files: Mapping[str, dict]) -> None:
+    """I modelli calibrati devono essere, file per file, quelli che si congelano."""
+    calibrated = read_json(folder / RECORD_FILE)["members"]
+    if set(calibrated) != set(members):
+        raise ContractError(f"{run_id}: calibrazione stimata su {sorted(calibrated)}, si congela {sorted(members)}")
+    changed = [m for m in members if calibrated[m] != files[m]]
+    if changed:
+        raise ContractError(f"{run_id}: file cambiati dopo la calibrazione in {changed}, va ripetuta")
 
 
 def freeze(
@@ -103,14 +86,14 @@ def freeze(
 
     infos, models = {}, []
     for folder in map(Path, runs):
-        info = _read(folder, RUN_MANIFEST)
+        info = read_json(folder / RUN_MANIFEST)
         infos[info["run_id"]] = info
         models.append(_entry(info["run_id"], KINDS.get(info["experiment_id"], "network"), folder, root))
     for run_id, members in ensembles.items():
-        _check_members(run_id, members, infos)
+        check_members(run_id, members, infos)
         models.append({"run_id": run_id, "kind": "ensemble", "members": list(members)})
     for folder in map(Path, cqr):
-        base = _read(folder, CQR_FILE)["model_run_id"]
+        base = read_json(folder / CQR_FILE)["model_run_id"]
         models.append({**_entry(folder.name, "cqr", folder, root), "base": base})
 
     first = next(iter(infos.values()))  # load_frozen verifica che le altre run coincidano
@@ -126,6 +109,10 @@ def freeze(
         "models": models,
     }
     load_frozen(manifest, root, loaders)
+    files = {m["run_id"]: m["files"] for m in models if m["run_id"] in infos}
+    for folder in map(Path, cqr):
+        base = read_json(folder / CQR_FILE)["model_run_id"]
+        _check_calibration(folder.name, folder, ensembles.get(base, [base]), files)
     return write_json(out, manifest)
 
 

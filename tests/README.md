@@ -12,7 +12,7 @@ Già presenti per la valutazione (C): `test_metrics.py`, `test_evaluate.py` (let
 
 `test_dual_pathway.py` prova E4a/E4b. `test_causality.py` vale per tutti i modelli ricorrenti: per E3, E5 ed E6 basta aggiungere una voce in `MODELS`. Ingressi e testa minima finta sono in `recurrent_inputs.py`.
 
-`test_calibration.py` prova ensemble (E10a) e CQR (E10b) su predizioni generate.
+`test_calibration.py` prova ensemble (E10a) e CQR (E10b) su predizioni generate, `test_calibrate_command.py` il comando che le legge dalle run.
 
 `test_lightgbm.py` prova E0b (LightGBM) su feature finte con segnale noto; i 136 aggregati veri sono di A.
 
