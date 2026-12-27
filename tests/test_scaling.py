@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from src.contracts import INDICES, ContractError, TargetScaler
-from src.data.scaling import WEATHER_FEATURES, Scaler, fit_scaler, hash_split, load_scaler
+from src.data.scaling import WEATHER_FEATURES, Scaler, fit_scaler, hash_ids, hash_split, load_scaler
 from src.evaluate import Area, read_area, sample_ids
 from src.metrics import TARGET_NAMES
 from tests.area_files import FEATURE_NAMES, write_area
@@ -250,7 +250,7 @@ class TestFile:
     def test_save_and_load_give_the_same_scaler(self, scaler, tmp_path):
         path = tmp_path / "runs" / "scaler_fit.json"
         scaler.save(path)
-        assert load_scaler(path, split_hash=SPLIT_HASH, fit_ids=FIT_IDS) == scaler
+        assert load_scaler(path, split_hash=SPLIT_HASH, fit_ids_hash=hash_ids(FIT_IDS)) == scaler
         assert [p.name for p in path.parent.iterdir()] == ["scaler_fit.json"]  # nessun file temporaneo
 
     def test_file_is_readable_and_complete(self, scaler, tmp_path):
@@ -267,24 +267,26 @@ class TestFile:
     def test_scaler_of_another_split_is_refused(self, scaler, tmp_path):
         scaler.save(tmp_path / "s.json")
         with pytest.raises(ContractError, match="split"):
-            load_scaler(tmp_path / "s.json", split_hash="altro", fit_ids=FIT_IDS)
+            load_scaler(tmp_path / "s.json", split_hash="altro", fit_ids_hash=hash_ids(FIT_IDS))
 
     def test_scaler_of_other_windows_is_refused(self, scaler, tmp_path):
         # Tuning e refit hanno lo stesso splits.json: li distinguono solo le finestre usate.
         scaler.save(tmp_path / "s.json")
         with pytest.raises(ContractError, match="finestre"):
-            load_scaler(tmp_path / "s.json", split_hash=SPLIT_HASH, fit_ids=[*FIT_IDS, "train/30TXQ/0"])
-
-    def test_order_of_fit_windows_does_not_matter(self, scaler, tmp_path):
-        scaler.save(tmp_path / "s.json")
-        assert load_scaler(tmp_path / "s.json", split_hash=SPLIT_HASH, fit_ids=FIT_IDS[::-1]) == scaler
+            load_scaler(tmp_path / "s.json", split_hash=SPLIT_HASH, fit_ids_hash=hash_ids([*FIT_IDS, "train/30TXQ/0"]))
 
     def test_official_scaler_json_is_refused(self, tmp_path):
         # formato degli scaler.json distribuiti con i dati: vietati nel protocollo
         path = tmp_path / "scaler.json"
         path.write_text(json.dumps({"mode": "standardization_arcsinh", "eps": 1e-5, "mean": [0.0]}))
         with pytest.raises(ContractError, match="scaler.json"):
-            load_scaler(path, split_hash=SPLIT_HASH, fit_ids=FIT_IDS)
+            load_scaler(path, split_hash=SPLIT_HASH, fit_ids_hash=hash_ids(FIT_IDS))
+
+
+def test_hash_ids_identifies_the_set_of_windows():
+    # L'elenco può arrivare in un altro ordine; una finestra in più è un altro fit.
+    assert hash_ids(FIT_IDS) == hash_ids([*FIT_IDS[::-1], FIT_IDS[0]])
+    assert hash_ids(FIT_IDS) != hash_ids([*FIT_IDS, "train/30TXQ/0"])
 
 
 class TestHashSplit:

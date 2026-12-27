@@ -16,7 +16,7 @@ Uso tipico:
 
     scaler = fit_scaler(areas, fit_ids, split_hash=hash_split(splits))
     scaler.save("runs/scaler_fit.json")
-    scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits), fit_ids=fit_ids)
+    scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits), fit_ids_hash=hash_ids(fit_ids))
 
 Lo scaler del tuning e quello del refit hanno lo stesso `split_hash`: li distingue `fit_ids_hash`.
 """
@@ -216,20 +216,15 @@ def fit_scaler(
         target=target.stats(tuple(TARGET_NAMES), LINEAR),
         eps=eps,
         split_hash=split_hash,
-        fit_ids_hash=_hash_ids(ids),
+        fit_ids_hash=hash_ids(ids),
         n_windows=len(ids),
     )
 
 
-def _hash_ids(ids: Iterable[str]) -> str:
-    """SHA-256 dell'insieme delle finestre: l'ordine non conta."""
-    return hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()
+def load_scaler(path: str | Path, *, split_hash: str, fit_ids_hash: str) -> Scaler:
+    """Rilegge uno scaler e verifica split e finestre di fit.
 
-
-def load_scaler(path: str | Path, *, split_hash: str, fit_ids: Iterable[str]) -> Scaler:
-    """Rilegge uno scaler e verifica che venga dallo split `split_hash` e dalle finestre `fit_ids`.
-
-    `fit_ids` sono le finestre su cui è stato addestrato il modello che usa lo scaler.
+    `fit_ids_hash` è `hash_ids()` delle finestre su cui è stato addestrato il modello che usa lo scaler.
     """
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -237,13 +232,18 @@ def load_scaler(path: str | Path, *, split_hash: str, fit_ids: Iterable[str]) ->
         raise ContractError(f"{path.name}: non è uno scaler di src.data.scaling in formato {FORMAT_VERSION}")
     if data["split_hash"] != split_hash:
         raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
-    if data["fit_ids_hash"] != _hash_ids(fit_ids):
+    if data["fit_ids_hash"] != fit_ids_hash:
         raise ContractError(f"{path.name}: stimato su altre finestre di fit ({data['n_windows']}); tuning e refit?")
     groups = {
         key: GroupStats(**{k: v if k == "transform" else tuple(v) for k, v in data.pop(key).items()})
         for key in ("weather", "vegetation", "target")
     }
     return Scaler(**groups, **data)
+
+
+def hash_ids(ids: Iterable[str]) -> str:
+    """SHA-256 di un insieme di finestre ("split/area/riga"): ordine e ripetizioni non contano."""
+    return hashlib.sha256("\n".join(sorted(set(ids))).encode("utf-8")).hexdigest()
 
 
 def hash_split(splits: Mapping[str, Any]) -> str:
