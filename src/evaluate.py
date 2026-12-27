@@ -160,11 +160,28 @@ def _days(timestamps) -> np.ndarray:
     return np.array([str(t)[:10] for t in timestamps], dtype="datetime64[D]")
 
 
+def _last_observation_days(area: Area) -> np.ndarray:
+    """(N,) ultimo giorno di storia con tutti e tre gli indici osservati (Architettura §2.1).
+
+    Se un giorno così non c'è, vale l'ultimo con almeno un indice; senza osservazioni, l'ultimo di storia.
+    """
+    cols = [area.feature_names.index(c) for c in HISTORY_COLUMNS]
+    last = []
+    for history, mask, days in zip(area.history, area.history_mask, area.history_timestamps, strict=True):
+        values = np.asarray(history, dtype=np.float32)[:, cols]
+        observed = ~np.asarray(mask, dtype=bool)[:, cols] & np.isfinite(values)
+        rows = np.flatnonzero(observed.all(axis=1))
+        if not rows.size:
+            rows = np.flatnonzero(observed.any(axis=1))
+        last.append(days[rows[-1] if rows.size else -1])
+    return _days(last)
+
+
 def targets_table(area: Area, split: str) -> pd.DataFrame:
     """Una riga per (finestra, query, indice) con le colonne TARGET_COLUMNS, in scala grezza.
 
     y_valid è falso dove target_mask è vero o il target non è finito; lì y_raw è NaN.
-    horizon_days conta i giorni dall'ultimo giorno di storia alla data del target.
+    horizon_days conta i giorni dall'ultima osservazione degli indici alla data del target.
     last_raw è la persistenza ufficiale (ultimo valore valido nella storia grezza).
     """
     n = area.target.shape[0]
@@ -172,9 +189,8 @@ def targets_table(area: Area, split: str) -> pd.DataFrame:
     target = area.target.astype(np.float64)
     valid = ~area.target_mask & np.isfinite(target)
 
-    history_end = _days([ts[-1] for ts in area.history_timestamps])
     target_days = _days(area.target_timestamps.reshape(-1)).reshape(n, N_STEPS)
-    horizon = (target_days - history_end[:, None]).astype(int)
+    horizon = (target_days - _last_observation_days(area)[:, None]).astype(int)
     last = last_observation(area.history, area.history_mask, area.feature_names).astype(np.float64)
 
     ids = np.array(sample_ids(area, split), dtype=object)
