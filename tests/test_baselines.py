@@ -14,7 +14,10 @@ import pytest
 from src.baselines import PersistenceBaseline
 from src.contracts import INDICES, ContractError, check_predictions
 from src.evaluate import TARGET_COLUMNS, evaluate_split, read_area, targets_table
+from src.files import hash_ids
 from tests.area_files import write_area
+
+FIT_HASH = hash_ids(f"fit/90ZZA/{i}" for i in range(5))  # finestre di residual_case
 
 
 def make_targets(last, y, valid=None, split="fit"):
@@ -218,7 +221,8 @@ def test_mase_is_one_on_hidden_format_area(tmp_path):
 def test_saved_persistence_gives_the_same_predictions(tmp_path):
     targets = make_targets(*residual_case())
     model = PersistenceBaseline().fit(targets)
-    loaded = PersistenceBaseline.load(model.save(tmp_path / "e0a.json", split_hash="s"), split_hash="s")
+    path = model.save(tmp_path / "e0a.json", split_hash="s")
+    loaded = PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=FIT_HASH)
     assert loaded.state() == model.state()
     pd.testing.assert_frame_equal(loaded.predict(targets, "e0a"), model.predict(targets, "e0a"))
 
@@ -226,14 +230,21 @@ def test_saved_persistence_gives_the_same_predictions(tmp_path):
 def test_persistence_of_another_split_is_rejected(tmp_path):
     path = PersistenceBaseline().fit(make_targets(*residual_case())).save(tmp_path / "e0a.json", split_hash="s")
     with pytest.raises(ContractError, match="split"):
-        PersistenceBaseline.load(path, split_hash="altro")
+        PersistenceBaseline.load(path, split_hash="altro", fit_ids_hash=FIT_HASH)
+
+
+def test_persistence_of_other_windows_is_rejected(tmp_path):
+    # Tuning e refit hanno lo stesso splits.json: li distinguono solo le finestre di fit.
+    path = PersistenceBaseline().fit(make_targets(*residual_case())).save(tmp_path / "e0a.json", split_hash="s")
+    with pytest.raises(ContractError, match="finestre"):
+        PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=hash_ids(["fit/90ZZA/0"]))
 
 
 def test_foreign_file_is_not_a_persistence(tmp_path):
     path = tmp_path / "altro.json"
     path.write_text('{"format_version": 2, "split_hash": "s"}', encoding="utf-8")
     with pytest.raises(ContractError, match="E0a"):
-        PersistenceBaseline.load(path, split_hash="s")
+        PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=FIT_HASH)
 
 
 def test_model_saved_without_target_quantiles_is_refused(tmp_path):
@@ -243,4 +254,4 @@ def test_model_saved_without_target_quantiles_is_refused(tmp_path):
     data["format_version"] = 1
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ContractError, match="model.json"):
-        PersistenceBaseline.load(path, split_hash="s")
+        PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=FIT_HASH)

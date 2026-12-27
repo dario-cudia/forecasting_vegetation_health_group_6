@@ -27,7 +27,7 @@ from pathlib import Path
 from src.calibrate import CQR_FILE, RUN_MANIFEST, check_members, read_json
 from src.config import PROJECT_ROOT
 from src.contracts import ContractError
-from src.evaluate import MANIFEST_VERSION, METRICS_SCRIPT, Loader, load_frozen
+from src.evaluate import MANIFEST_VERSION, METRICS_SCRIPT, SAME_AS_FROZEN, Loader, load_frozen
 from src.files import hash_files, sha256_file, write_json
 
 KINDS = {"E0a": "persistence", "E0b": "lightgbm"}  # ogni altro esperimento è una rete
@@ -77,6 +77,9 @@ def freeze(
     infos, models = {}, []
     for folder in map(Path, runs):
         info = read_json(folder / RUN_MANIFEST)
+        missing = [f for f in SAME_AS_FROZEN if f not in info]
+        if missing:
+            raise ContractError(f"{info['run_id']}: campi mancanti in {RUN_MANIFEST} {missing}")
         infos[info["run_id"]] = info
         models.append(_entry(info["run_id"], KINDS.get(info["experiment_id"], "network"), folder, root))
     for run_id, members in ensembles.items():
@@ -94,6 +97,7 @@ def freeze(
         "frozen_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "data_hash": first["data_hash"],
         "split_hash": first["split_hash"],
+        "fit_ids_hash": first["fit_ids_hash"],
         "metric_version": sha256_file(METRICS_SCRIPT),
         "target_threshold": TARGET_THRESHOLD,
         "models": models,

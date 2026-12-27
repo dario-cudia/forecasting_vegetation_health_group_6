@@ -24,7 +24,6 @@ Lo scaler del tuning e quello del refit hanno lo stesso `split_hash`: li disting
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections import Counter
@@ -37,7 +36,7 @@ import torch
 
 from src.contracts import ContractError
 from src.evaluate import HISTORY_COLUMNS, Area, sample_ids
-from src.files import write_json
+from src.files import hash_ids, write_json
 from src.metrics import TARGET_NAMES
 
 WEATHER_FEATURES = (
@@ -210,14 +209,9 @@ def fit_scaler(
         target=target.stats(tuple(TARGET_NAMES), LINEAR),
         eps=eps,
         split_hash=split_hash,
-        fit_ids_hash=_hash_ids(ids),
+        fit_ids_hash=hash_ids(ids),
         n_windows=len(ids),
     )
-
-
-def _hash_ids(ids: Iterable[str]) -> str:
-    """SHA-256 dell'insieme delle finestre: l'ordine non conta."""
-    return hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()
 
 
 def load_scaler(path: str | Path, *, split_hash: str, fit_ids: Iterable[str]) -> Scaler:
@@ -231,7 +225,7 @@ def load_scaler(path: str | Path, *, split_hash: str, fit_ids: Iterable[str]) ->
         raise ContractError(f"{path.name}: non è uno scaler di src.data.scaling in formato {FORMAT_VERSION}")
     if data["split_hash"] != split_hash:
         raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
-    if data["fit_ids_hash"] != _hash_ids(fit_ids):
+    if data["fit_ids_hash"] != hash_ids(fit_ids):
         raise ContractError(f"{path.name}: stimato su altre finestre di fit ({data['n_windows']}); tuning e refit?")
     groups = {
         key: GroupStats(**{k: v if k == "transform" else tuple(v) for k, v in data.pop(key).items()})

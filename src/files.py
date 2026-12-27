@@ -1,10 +1,10 @@
-"""Scrittura dei JSON e hash dei file, uguali per scaler, CQR, freeze e valutazione."""
+"""Scrittura dei JSON e hash di file, split e finestre, uguali per tutto il progetto."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -40,3 +40,8 @@ def hash_split(splits: Mapping[str, Any]) -> str:
     """SHA-256 del contenuto di splits.json, non dei byte: i fine riga di Windows non lo cambiano."""
     canonical = json.dumps(splits, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def hash_ids(ids: Iterable[str]) -> str:
+    """SHA-256 di un insieme di finestre ("split/area/riga"): ordine e ripetizioni non contano."""
+    return hashlib.sha256("\n".join(sorted(set(ids))).encode("utf-8")).hexdigest()

@@ -19,7 +19,7 @@ si stima nulla. Ogni split si valuta una sola volta per configurazione congelata
 Manifest, scritto da `src.freeze` (percorsi relativi alla sua cartella; membri e base prima di chi li usa):
 
     {"format_version": 1, "synthetic": false, "commit": ..., "data_hash": ..., "split_hash": ...,
-     "metric_version": SHA-256 di src/metrics.py, "target_threshold": 1.0,
+     "fit_ids_hash": ..., "metric_version": SHA-256 di src/metrics.py, "target_threshold": 1.0,
      "models": [
        {"run_id": "e6_seed42", "kind": "network", "run_dir": "e6_seed42",
         "files": {"run_manifest.json": SHA-256, "model.pt": SHA-256, ...}},
@@ -27,10 +27,13 @@ Manifest, scritto da `src.freeze` (percorsi relativi alla sua cartella; membri e
        {"run_id": "e10b", "kind": "cqr", "base": "e10a", "run_dir": "e10b",
         "files": {"cqr.json": SHA-256, "calibration.json": SHA-256}}]}
 
+`fit_ids_hash` è unico: tutti i modelli finali usano le stesse finestre di fit (Esperimenti §6.1).
+
 `files` elenca tutti i file che stanno direttamente nella cartella della run. Un loader legge solo quelli,
 mai le sottocartelle, che non sono congelate.
 
-Ogni altro `kind` ha un loader: funzione (run_dir, split_hash) -> predict, dove
+Ogni altro `kind` ha un loader: funzione (run_dir, manifest) -> predict; verifica che il modello venga da
+`split_hash` e `fit_ids_hash` del manifest. Poi
 predict(finestre senza etichette, cartella dello split, run_id) -> (tabella delle predizioni, diagnostiche).
 C'è quello di E0a (`persistence`); `lightgbm_loader` aspetta gli aggregati di A, le reti l'inferenza di B.
 
@@ -70,7 +73,7 @@ TARGET_COLUMNS = ("sample_id", "query", "index", "target_date", "horizon_days", 
 
 MANIFEST_VERSION = 1
 MODEL_FILE = "model.json"  # nome fisso nella cartella della run
-SAME_AS_FROZEN = ("data_hash", "split_hash", "metric_version")
+SAME_AS_FROZEN = ("data_hash", "split_hash", "fit_ids_hash", "metric_version")
 FROZEN_FIELDS = ("format_version", "synthetic", "commit", *SAME_AS_FROZEN, "target_threshold", "models")
 # Split ufficiali: cartella, numero di finestre e data_fingerprint della release (Esperimenti §2.1).
 OFFICIAL_SPLITS = {
@@ -254,19 +257,21 @@ def evaluate_split(
 
 
 Predictor = Callable[[pd.DataFrame, Path, str], tuple[pd.DataFrame, dict]]
-Loader = Callable[[Path, str], Predictor]
+Loader = Callable[[Path, Mapping], Predictor]
 
 
-def _load_persistence(run_dir: Path, split_hash: str) -> Predictor:
-    model = PersistenceBaseline.load(run_dir / MODEL_FILE, split_hash=split_hash)
+def _load_persistence(run_dir: Path, manifest: Mapping) -> Predictor:
+    model = PersistenceBaseline.load(
+        run_dir / MODEL_FILE, split_hash=manifest["split_hash"], fit_ids_hash=manifest["fit_ids_hash"])
     return lambda windows, folder, run_id: (model.predict(windows, run_id), {})
 
 
 def lightgbm_loader(features_for: Callable[[Path, pd.DataFrame], pd.DataFrame]) -> Loader:
     """Loader di E0b. `features_for(cartella dello split, finestre)` restituisce gli aggregati causali."""
 
-    def load(run_dir: Path, split_hash: str) -> Predictor:
-        model = LightGBMBaseline.load(run_dir / MODEL_FILE, split_hash=split_hash)
+    def load(run_dir: Path, manifest: Mapping) -> Predictor:
+        model = LightGBMBaseline.load(
+            run_dir / MODEL_FILE, split_hash=manifest["split_hash"], fit_ids_hash=manifest["fit_ids_hash"])
 
         def predict(windows: pd.DataFrame, folder: Path, run_id: str) -> tuple[pd.DataFrame, dict]:
             table, crossing = model.predict(features_for(folder, windows), windows, run_id)
@@ -389,7 +394,7 @@ def load_frozen(
         elif kind in loaders:
             folder = _run_dir(entry, root)
             _check_run(entry, folder, manifest)
-            model = loaders[kind](folder, manifest["split_hash"])
+            model = loaders[kind](folder, manifest)
         else:
             raise ContractError(f"{run_id}: tipo {kind!r} non valutabile, {PENDING.get(kind, 'sconosciuto')}")
         ready.append((entry, model))

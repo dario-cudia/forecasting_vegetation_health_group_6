@@ -63,7 +63,7 @@ def test_hidden_system_files_are_not_frozen(runs):
 def test_kind_comes_from_the_experiment(runs):
     runs.edit_run("s42", experiment_id="E6")
     runs.edit_run("s43", experiment_id="E0b")
-    def loader(run_dir, split_hash):
+    def loader(run_dir, manifest):
         return None
 
     path = freeze_all(runs, ensembles={}, cqr=[], loaders={"network": loader, "lightgbm": loader})
@@ -73,12 +73,22 @@ def test_kind_comes_from_the_experiment(runs):
 # --- rifiuti ------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("changes", "match"), [
-    ({"synthetic": True}, "sintetic"), ({"status": "failed"}, "failed"), ({"split_hash": "altro"}, "split_hash")])
+    ({"synthetic": True}, "sintetic"), ({"status": "failed"}, "failed"), ({"split_hash": "altro"}, "split_hash"),
+    ({"fit_ids_hash": "altro"}, "fit_ids_hash")])
 def test_unfit_run_is_rejected_and_nothing_is_written(runs, changes, match):
     runs.edit_run("s43", **changes)
     with pytest.raises(ContractError, match=match):
         freeze_all(runs)
     assert not (runs.root / "runs" / "nuovo.json").exists()
+
+
+def test_run_that_does_not_declare_its_fit_windows_is_rejected(runs):
+    path = runs.run("s42") / "run_manifest.json"
+    info = read(path)
+    del info["fit_ids_hash"]
+    write(path, info)
+    with pytest.raises(ContractError, match="s42.*fit_ids_hash"):
+        freeze_all(runs, ensembles={}, cqr=[])
 
 
 def test_model_that_cannot_be_evaluated_yet_is_rejected(runs):

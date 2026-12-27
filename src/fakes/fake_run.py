@@ -43,7 +43,7 @@ MISSING_RATE = 0.1
 
 MANIFEST_FIELDS = (
     "experiment_id", "reference_id", "run_id", "seed", "status", "phase", "commit", "data_hash",
-    "split_hash", "scaler_hash", "config_hash", "metric_version", "model_params", "best_epoch",
+    "split_hash", "fit_ids_hash", "scaler_hash", "config_hash", "metric_version", "model_params", "best_epoch",
     "wall_time_s", "device", "peak_memory_if_available", "val_spatial_pinball",
     "val_temporal_pinball", "val_spatial_rmse_by_index", "val_temporal_rmse_by_index",
     "coverage", "width", "notes", "synthetic",
@@ -147,6 +147,7 @@ def write_fake_run(out_dir: str | Path, seed: int = 0) -> Path:
         "commit": "fake",
         "data_hash": "fake",
         "split_hash": "fake",
+        "fit_ids_hash": "fake",
         "scaler_hash": "fake",
         "config_hash": config_hash(cfg),
         "metric_version": hashlib.sha256(_METRICS_SCRIPT.read_bytes()).hexdigest(),
