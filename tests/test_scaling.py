@@ -15,6 +15,7 @@ from src.data.scaling import WEATHER_FEATURES, Scaler, fit_scaler, load_scaler
 from src.evaluate import Area, read_area, sample_ids
 from src.files import hash_split
 from src.metrics import TARGET_NAMES
+from tests.accelerators import ACCELERATORS
 from tests.area_files import FEATURE_NAMES, write_area
 
 N_FEAT = len(FEATURE_NAMES)
@@ -244,6 +245,21 @@ class TestInverse:
         out = scaler.inverse_targets(scaler.transform_targets(y.to("cuda")))
         assert out.device.type == "cuda"
         torch.testing.assert_close(out.cpu(), y)
+
+
+@pytest.mark.parametrize("accelerator", ACCELERATORS)
+@pytest.mark.parametrize("method, shape", [
+    ("transform_weather", (4, 6, 8)),
+    ("transform_vegetation", (4, 3)),
+    ("transform_targets", (4, 3, 3)),
+    ("inverse_targets", (4, 3, 3)),
+    ("inverse_predictions", (4, 3, 3, 3)),
+])
+def test_every_transform_matches_cpu_on_accelerator(scaler, method, shape, accelerator):
+    x = torch.randn(shape, generator=torch.Generator().manual_seed(0))
+    got = getattr(scaler, method)(x.to(accelerator))
+    assert (got.device.type, got.dtype) == (accelerator, torch.float32)
+    torch.testing.assert_close(got.cpu(), getattr(scaler, method)(x))
 
 
 class TestFile:
