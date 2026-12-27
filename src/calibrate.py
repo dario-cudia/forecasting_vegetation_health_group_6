@@ -21,7 +21,7 @@ Il comando legge le predizioni dei seed sulle finestre di calibrazione (`predict
 cartella di ogni run), ne fa l'ensemble e scrive nella cartella `--out`:
 
     cqr.json          i 9 coefficienti, letti da `src.evaluate`
-    calibration.json  gli hash dei modelli calibrati: `src.freeze` verifica che siano quelli congelati
+    calibration.json  gli hash dei modelli calibrati: freeze e valutazione verificano che siano quelli congelati
 
 Con una sola run (ad es. LightGBM, deterministico) si calibra quella, senza `--ensemble`.
 

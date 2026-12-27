@@ -53,6 +53,13 @@ def test_every_file_of_the_run_folder_is_frozen(runs):
     assert files["config.yaml"] == sha(runs.run("s42") / "config.yaml")
 
 
+def test_hidden_system_files_are_not_frozen(runs):
+    # macOS riscrive .DS_Store da solo: congelarlo bloccherebbe la valutazione senza motivo.
+    (runs.run("s42") / ".DS_Store").write_bytes(b"macOS")
+    files = read(freeze_all(runs))["models"][0]["files"]
+    assert set(files) == {"model.json", "run_manifest.json"}
+
+
 def test_kind_comes_from_the_experiment(runs):
     runs.edit_run("s42", experiment_id="E6")
     runs.edit_run("s43", experiment_id="E0b")

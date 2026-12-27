@@ -31,8 +31,9 @@ def sha256_file(path: str | Path) -> str:
 
 
 def hash_files(folder: str | Path) -> dict[str, str]:
-    """SHA-256 dei file che stanno direttamente nella cartella, senza le sottocartelle."""
-    return {p.name: sha256_file(p) for p in sorted(Path(folder).iterdir()) if p.is_file()}
+    """SHA-256 dei file che stanno direttamente nella cartella, senza sottocartelle e file nascosti."""
+    files = (p for p in sorted(Path(folder).iterdir()) if p.is_file() and not p.name.startswith("."))
+    return {p.name: sha256_file(p) for p in files}
 
 
 def hash_split(splits: Mapping[str, Any]) -> str:

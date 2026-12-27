@@ -24,7 +24,8 @@ Manifest, scritto da `src.freeze` (percorsi relativi alla sua cartella; membri e
        {"run_id": "e6_seed42", "kind": "network", "run_dir": "e6_seed42",
         "files": {"run_manifest.json": SHA-256, "model.pt": SHA-256, ...}},
        {"run_id": "e10a", "kind": "ensemble", "members": ["e6_seed42", ...]},
-       {"run_id": "e10b", "kind": "cqr", "base": "e10a", "run_dir": "e10b", "files": {"cqr.json": SHA-256}}]}
+       {"run_id": "e10b", "kind": "cqr", "base": "e10a", "run_dir": "e10b",
+        "files": {"cqr.json": SHA-256, "calibration.json": SHA-256}}]}
 
 `files` elenca tutti i file che stanno direttamente nella cartella della run. Un loader legge solo quelli,
 mai le sottocartelle, che non sono congelate.
@@ -54,7 +55,7 @@ import numpy as np
 import pandas as pd
 
 from src.baselines import LightGBMBaseline, PersistenceBaseline
-from src.calibrate import CQR_FILE, RUN_MANIFEST, ensemble_quantiles, load_cqr
+from src.calibrate import CQR_FILE, RECORD_FILE, RUN_MANIFEST, ensemble_quantiles, load_cqr, read_json
 from src.contracts import INDICES, PREDICTION_COLUMNS, ContractError, check_predictions
 from src.files import sha256_file, write_json
 from src.metrics import TARGET_NAMES, last_observation
@@ -320,6 +321,19 @@ def _check_run(entry: dict, folder: Path, frozen: dict) -> None:
             raise ContractError(f"{entry['run_id']}: {field} {run.get(field)!r} nella run, atteso {value!r}")
 
 
+def _check_calibration(run_id: str, folder: Path, members: Sequence[str], files: Mapping[str, dict]) -> None:
+    """I modelli calibrati devono essere, file per file, quelli congelati, già controllati da `_check_run`.
+
+    Così la CQR non può venire da una run sintetica, fallita o di altri dati.
+    """
+    calibrated = read_json(folder / RECORD_FILE)["members"]
+    if set(calibrated) != set(members):
+        raise ContractError(f"{run_id}: calibrazione stimata su {sorted(calibrated)}, nel manifest {sorted(members)}")
+    changed = [m for m in members if calibrated[m] != files.get(m)]
+    if changed:
+        raise ContractError(f"{run_id}: file cambiati dopo la calibrazione in {changed}, va ripetuta")
+
+
 def load_frozen(
     manifest: dict, root: Path, loaders: Mapping[str, Loader] | None = None
 ) -> list[tuple[dict, object]]:
@@ -329,7 +343,7 @@ def load_frozen(
     """
     _check_manifest(manifest)
     loaders = LOADERS if loaders is None else loaders
-    ready, known = [], set()
+    ready, known = [], {}
     for entry in manifest["models"]:
         run_id, kind = entry["run_id"], entry["kind"]
         if not re.fullmatch(r"\w[\w.-]*", run_id):
@@ -345,8 +359,12 @@ def load_frozen(
             model = None
         elif kind == "cqr":
             _require_frozen(entry, CQR_FILE)
-            model = load_cqr(_run_dir(entry, root) / CQR_FILE, split_hash=manifest["split_hash"])
+            _require_frozen(entry, RECORD_FILE)
+            folder = _run_dir(entry, root)
+            model = load_cqr(folder / CQR_FILE, split_hash=manifest["split_hash"])
             model.check_usable(entry["base"])
+            members = known[entry["base"]].get("members", [entry["base"]])
+            _check_calibration(run_id, folder, members, {r: e.get("files") for r, e in known.items()})
         elif kind in loaders:
             folder = _run_dir(entry, root)
             _check_run(entry, folder, manifest)
@@ -354,7 +372,7 @@ def load_frozen(
         else:
             raise ContractError(f"{run_id}: tipo {kind!r} non valutabile, {PENDING.get(kind, 'sconosciuto')}")
         ready.append((entry, model))
-        known.add(run_id)
+        known[run_id] = entry
     return ready
 
 

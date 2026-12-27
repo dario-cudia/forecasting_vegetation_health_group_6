@@ -24,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.calibrate import CQR_FILE, RECORD_FILE, RUN_MANIFEST, check_members, read_json
+from src.calibrate import CQR_FILE, RUN_MANIFEST, check_members, read_json
 from src.config import PROJECT_ROOT
 from src.contracts import ContractError
 from src.evaluate import MANIFEST_VERSION, METRICS_SCRIPT, Loader, load_frozen
@@ -57,16 +57,6 @@ def _entry(run_id: str, kind: str, folder: Path, root: Path) -> dict:
         "run_dir": Path(os.path.relpath(folder, root)).as_posix(),
         "files": hash_files(folder),
     }
-
-
-def _check_calibration(run_id: str, folder: Path, members: Sequence[str], files: Mapping[str, dict]) -> None:
-    """I modelli calibrati devono essere, file per file, quelli che si congelano."""
-    calibrated = read_json(folder / RECORD_FILE)["members"]
-    if set(calibrated) != set(members):
-        raise ContractError(f"{run_id}: calibrazione stimata su {sorted(calibrated)}, si congela {sorted(members)}")
-    changed = [m for m in members if calibrated[m] != files[m]]
-    if changed:
-        raise ContractError(f"{run_id}: file cambiati dopo la calibrazione in {changed}, va ripetuta")
 
 
 def freeze(
@@ -109,10 +99,6 @@ def freeze(
         "models": models,
     }
     load_frozen(manifest, root, loaders)
-    files = {m["run_id"]: m["files"] for m in models if m["run_id"] in infos}
-    for folder in map(Path, cqr):
-        base = read_json(folder / CQR_FILE)["model_run_id"]
-        _check_calibration(folder.name, folder, ensembles.get(base, [base]), files)
     return write_json(out, manifest)
 
 

@@ -279,6 +279,28 @@ def test_unusable_cqr_stops_before_reading_the_split(frozen, base, s, match):
         evaluate_frozen(frozen.path, frozen.root / "cartella_mai_letta", "hidden")
 
 
+def test_cqr_calibrated_on_a_synthetic_run_is_rejected(frozen):
+    # La CQR è stata stimata quando s42 era finta; poi s42 è stata sostituita con la run vera.
+    run = frozen.run("s42") / "run_manifest.json"
+    real = run.read_text(encoding="utf-8")
+    write(run, {**json.loads(real), "synthetic": True})
+    write(frozen.run("e10b") / "calibration.json",
+          {"base": "e10a", "members": {r: hash_files(frozen.run(r)) for r in ("s42", "s43")}})
+    run.write_text(real, encoding="utf-8")
+    frozen.data["models"][3] = {**frozen.entry("e10b", "cqr", "calibration.json", "cqr.json"), "base": "e10a"}
+    frozen.freeze()
+    with pytest.raises(ContractError, match="calibrazione.*s42"):
+        frozen.evaluate()
+
+
+def test_cqr_without_the_calibration_record_is_rejected(frozen):
+    (frozen.run("e10b") / "calibration.json").unlink()
+    frozen.data["models"][3] = {**frozen.entry("e10b", "cqr", "cqr.json"), "base": "e10a"}
+    frozen.freeze()
+    with pytest.raises(ContractError, match="calibration.json"):
+        frozen.evaluate()
+
+
 def test_repeated_run_id_is_rejected(frozen):
     frozen.data["models"].insert(1, frozen.data["models"][0])
     frozen.freeze()
