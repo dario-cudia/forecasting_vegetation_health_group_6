@@ -209,6 +209,24 @@ def test_run_manifest_must_be_frozen_too(frozen):
         frozen.evaluate()
 
 
+@pytest.mark.parametrize("run_id, name", [("s42", "model.json"), ("e10b", "note.json")])
+def test_every_file_of_the_run_folder_must_be_frozen(frozen, run_id, name):
+    # Un file fuori dal manifest può cambiare dopo il freeze senza che nessun hash se ne accorga.
+    path = frozen.run(run_id) / name
+    path.write_text(path.read_text(encoding="utf-8") if path.exists() else "{}", encoding="utf-8")
+    for entry in frozen.data["models"]:
+        if entry["run_id"] == run_id:
+            entry["files"].pop(name, None)
+    frozen.freeze()
+    with pytest.raises(ContractError, match=name):
+        frozen.evaluate()
+
+
+def test_hidden_system_files_do_not_block_the_evaluation(frozen):
+    (frozen.run("s42") / ".DS_Store").write_bytes(b"macOS")
+    assert len(frozen.evaluate().table) == 12
+
+
 @pytest.mark.parametrize(("field", "value", "match"), [
     ("synthetic", True, "sintetic"),
     ("metric_version", "altro", "metrics.py"),
@@ -293,6 +311,18 @@ def test_a_split_is_evaluated_only_once(frozen, capsys):
     assert frozen.cli() == 2
     assert "una sola volta" in capsys.readouterr().err
     assert (frozen.root / "final" / "hidden" / "evaluation.json").read_bytes() == before
+
+
+def test_split_evaluated_on_another_clone_is_not_repeated(frozen, capsys):
+    # runs/ non è versionata: su un altro clone c'è solo la tabella committata in results/.
+    summary = frozen.root / "results" / "final_hidden.csv"
+    summary.parent.mkdir()
+    summary.write_text("tabella committata", encoding="utf-8")
+    assert frozen.cli() == 2
+    err = capsys.readouterr().err
+    assert "una sola volta" in err and "final_hidden.csv" in err
+    assert summary.read_text(encoding="utf-8") == "tabella committata"
+    assert not (frozen.root / "final").exists()
 
 
 def test_nothing_is_written_when_the_evaluation_fails(frozen, capsys):
