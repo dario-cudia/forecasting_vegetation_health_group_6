@@ -16,7 +16,7 @@ Uso tipico:
 
     scaler = fit_scaler(areas, fit_ids, split_hash=hash_split(splits))
     scaler.save("runs/scaler_fit.json")
-    scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits), fit_ids=fit_ids)
+    scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits), fit_ids_hash=hash_ids(fit_ids))
 
 Lo scaler del tuning e quello del refit hanno lo stesso `split_hash`: li distingue `fit_ids_hash`.
 """
@@ -214,10 +214,10 @@ def fit_scaler(
     )
 
 
-def load_scaler(path: str | Path, *, split_hash: str, fit_ids: Iterable[str]) -> Scaler:
-    """Rilegge uno scaler e verifica che venga dallo split `split_hash` e dalle finestre `fit_ids`.
+def load_scaler(path: str | Path, *, split_hash: str, fit_ids_hash: str) -> Scaler:
+    """Rilegge uno scaler e verifica split e finestre di fit.
 
-    `fit_ids` sono le finestre su cui è stato addestrato il modello che usa lo scaler.
+    `fit_ids_hash` è `hash_ids()` delle finestre su cui è stato addestrato il modello che usa lo scaler.
     """
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -225,7 +225,7 @@ def load_scaler(path: str | Path, *, split_hash: str, fit_ids: Iterable[str]) ->
         raise ContractError(f"{path.name}: non è uno scaler di src.data.scaling in formato {FORMAT_VERSION}")
     if data["split_hash"] != split_hash:
         raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
-    if data["fit_ids_hash"] != hash_ids(fit_ids):
+    if data["fit_ids_hash"] != fit_ids_hash:
         raise ContractError(f"{path.name}: stimato su altre finestre di fit ({data['n_windows']}); tuning e refit?")
     groups = {
         key: GroupStats(**{k: v if k == "transform" else tuple(v) for k, v in data.pop(key).items()})
