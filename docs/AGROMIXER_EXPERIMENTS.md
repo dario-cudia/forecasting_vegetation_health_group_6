@@ -196,7 +196,7 @@ Fit dei soli 9 coefficienti s per step/indice sui 9 tile di calibrazione dell'op
 
 ## 8. Registrazione delle run e template risultati
 
-Ogni run scrive `run_manifest.json`, YAML risolto, log epoch CSV, checkpoint, predizioni validation, metriche JSON/CSV. Campi minimi: `experiment_id, reference_id, run_id, seed, status, commit, data_hash, split_hash, scaler_hash, config_hash, metric_version, model_params, best_epoch, wall_time_s, device, peak_memory_if_available, val_spatial_pinball, val_temporal_pinball, val_spatial_rmse_by_index, val_temporal_rmse_by_index, coverage, width, notes`. Valori non misurati = NA, non 0. Riportare errori e run interrotte con motivazione; non scartare seed perché performance bassa. Tabella aggregata generata automaticamente da file run, non ricopiata a mano.
+Ogni run scrive `run_manifest.json`, YAML risolto, log epoch CSV, checkpoint, predizioni validation, metriche JSON/CSV. Campi minimi: `experiment_id, reference_id, run_id, seed, status, phase, commit, data_hash, split_hash, scaler_hash, config_hash, metric_version, model_params, best_epoch, wall_time_s, device, peak_memory_if_available, val_spatial_pinball, val_temporal_pinball, val_spatial_rmse_by_index, val_temporal_rmse_by_index, coverage, width, notes`. `phase` vale `tuning` o `refit`: il refit ha già visto i tile di validazione e resta fuori dall'ablation. Valori non misurati = NA, non 0. Riportare errori e run interrotte con motivazione; non scartare seed perché performance bassa. Tabella aggregata generata automaticamente da file run, non ricopiata a mano.
 
 | E-ID | Riferimento | Seed completati | Pinball S mean±sd | Pinball T mean±sd | Δ S relativo | Params | Tempo | Decisione |
 |---|---|---|---|---|---|---|---|---|

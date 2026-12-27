@@ -19,7 +19,7 @@ SEEDS = (42, 43, 44)
 def manifest(experiment, seed=42, spatial=0.02, temporal=0.03, **changes):
     return {
         "experiment_id": experiment, "reference_id": CORE_EXPERIMENTS.get(experiment),
-        "run_id": f"{experiment}_seed{seed}", "seed": seed, "status": "completed",
+        "run_id": f"{experiment}_seed{seed}", "seed": seed, "status": "completed", "phase": "tuning",
         "data_hash": "d", "split_hash": "s", "metric_version": "m", "model_params": 1000, "wall_time_s": 60.0,
         "val_spatial_pinball": spatial, "val_temporal_pinball": temporal, "notes": "", "synthetic": False,
         **changes,
@@ -164,6 +164,23 @@ def test_final_ensemble_and_cqr_stay_out_of_the_ablation():
 
 
 # --- run non confrontabili ----------------------------------------------------------------------
+
+def test_refit_runs_stay_out_of_the_ablation():
+    # Il refit ha già visto i tile di validazione: né lo stesso seed né seed nuovi entrano nelle medie.
+    refit = [manifest("E4b", s, 0.001, run_id=f"E4b_refit_seed{s}", phase="refit") for s in (42, 45)]
+    pd.testing.assert_frame_equal(compare_runs(REFERENCE + refit), compare_runs(REFERENCE))
+
+
+def test_unknown_phase_is_rejected():
+    with pytest.raises(ContractError, match="phase"):
+        compare_runs([manifest("E4b", phase="finale")])
+
+
+def test_command_says_how_many_refit_runs_are_excluded(tmp_path, capsys):
+    save(tmp_path, *REFERENCE, manifest("E4b", 45, run_id="E4b_refit_seed45", phase="refit"))
+    assert main(["--runs", str(tmp_path)]) == 0
+    assert "E4b_refit_seed45" in capsys.readouterr().out
+
 
 def test_mixing_synthetic_and_real_runs_is_rejected():
     with pytest.raises(ContractError, match="sintetic"):

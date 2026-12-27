@@ -102,6 +102,13 @@ class TestEnsemble:
         with pytest.raises(ContractError, match="identic"):
             ensemble_quantiles([make_table("a"), make_table("b")], "e")
 
+    def test_one_repeated_checkpoint_among_many_fails(self):
+        # Con 5 seed, due copie dello stesso checkpoint pesano doppio.
+        shifts = {"a": 0.0, "b": 0.01, "c": 0.02, "d": 0.01}
+        tables = [make_table(run_id, shift=shift) for run_id, shift in shifts.items()]
+        with pytest.raises(ContractError, match="identic.*b.*d"):
+            ensemble_quantiles(tables, "e")
+
     def test_one_member_is_not_an_ensemble(self):
         with pytest.raises(ValueError, match="2"):
             ensemble_quantiles([make_table("a")], "e")

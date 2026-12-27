@@ -4,6 +4,7 @@
   "run_id": "fake_run_seed0",
   "seed": 0,
   "status": "completed",
+  "phase": "tuning",
   "commit": "fake",
   "data_hash": "fake",
   "split_hash": "fake",
