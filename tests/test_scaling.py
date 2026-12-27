@@ -13,6 +13,7 @@ import torch
 from src.contracts import INDICES, ContractError, TargetScaler
 from src.data.scaling import WEATHER_FEATURES, Scaler, fit_scaler, hash_split, load_scaler
 from src.evaluate import Area, read_area, sample_ids
+from src.files import hash_ids
 from src.metrics import TARGET_NAMES
 from tests.accelerators import ACCELERATORS
 from tests.area_files import FEATURE_NAMES, write_area
@@ -301,6 +302,10 @@ class TestFile:
         path.write_text(json.dumps({"mode": "standardization_arcsinh", "eps": 1e-5, "mean": [0.0]}))
         with pytest.raises(ContractError, match="scaler.json"):
             load_scaler(path, split_hash=SPLIT_HASH, fit_ids=FIT_IDS)
+
+
+def test_scaler_and_baselines_hash_the_windows_in_the_same_way(scaler):
+    assert scaler.fit_ids_hash == hash_ids(FIT_IDS) == hash_ids([*FIT_IDS[::-1], FIT_IDS[0]])
 
 
 class TestHashSplit:

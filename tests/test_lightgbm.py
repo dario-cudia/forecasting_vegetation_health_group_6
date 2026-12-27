@@ -15,6 +15,7 @@ import pytest
 from src.baselines import LightGBMBaseline, PersistenceBaseline, sort_quantiles
 from src.contracts import INDICES, ContractError, check_predictions
 from src.evaluate import TARGET_COLUMNS
+from src.files import hash_ids
 from tests.test_baselines import make_targets
 
 NOISE = 0.02
@@ -37,6 +38,7 @@ def draw(n, seed, area):
 
 
 FIT, VAL = draw(500, 0, "90AAA"), draw(200, 1, "90BBB")
+FIT_HASH = hash_ids(f"train/90AAA/{i}" for i in range(500))
 
 
 def fitted(fit=FIT, val=VAL, seed=42, **params):
@@ -243,7 +245,7 @@ def test_use_before_fit_is_rejected(new, tmp_path):
 # --- file salvato -------------------------------------------------------------------------------
 
 def test_saved_model_gives_the_same_predictions(model, new, tmp_path):
-    loaded = LightGBMBaseline.load(model.save(tmp_path / "e0b.json"), split_hash="abc")
+    loaded = LightGBMBaseline.load(model.save(tmp_path / "e0b.json"), split_hash="abc", fit_ids_hash=FIT_HASH)
     assert loaded.state() == model.state()
     expected, _ = model.predict(*new, run_id="e0b")
     got, _ = loaded.predict(*new, run_id="e0b")
@@ -253,11 +255,18 @@ def test_saved_model_gives_the_same_predictions(model, new, tmp_path):
 def test_model_of_another_split_is_rejected(model, tmp_path):
     path = model.save(tmp_path / "e0b.json")
     with pytest.raises(ContractError, match="split"):
-        LightGBMBaseline.load(path, split_hash="altro")
+        LightGBMBaseline.load(path, split_hash="altro", fit_ids_hash=FIT_HASH)
+
+
+def test_model_of_other_windows_is_rejected(model, tmp_path):
+    # Il modello del tuning non si può usare al posto di quello del refit.
+    path = model.save(tmp_path / "e0b.json")
+    with pytest.raises(ContractError, match="finestre"):
+        LightGBMBaseline.load(path, split_hash="abc", fit_ids_hash=hash_ids([*FIT[1]["sample_id"], "train/90BBB/0"]))
 
 
 def test_foreign_file_is_rejected(tmp_path):
     path = tmp_path / "scaler.json"
     path.write_text('{"format_version": 1, "split_hash": "abc"}', encoding="utf-8")
     with pytest.raises(ContractError, match="E0b"):
-        LightGBMBaseline.load(path, split_hash="abc")
+        LightGBMBaseline.load(path, split_hash="abc", fit_ids_hash=FIT_HASH)

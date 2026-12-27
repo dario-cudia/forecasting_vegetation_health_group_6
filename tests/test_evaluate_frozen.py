@@ -18,16 +18,22 @@ from src import evaluate as evaluate_module
 from src.evaluate import (
     OFFICIAL_SPLITS, data_fingerprint, evaluate_frozen, lightgbm_loader, main, read_split, targets_table,
 )
+from src.files import hash_ids
 from tests.area_files import write_area
 from tests.test_baselines import make_targets
 
 N = 4
-SHARED = {"data_hash": "d", "split_hash": "s",
+SHARED = {"data_hash": "d", "split_hash": "s", "fit_ids_hash": hash_ids(f"train/90ZZA/{i}" for i in range(9)),
           "metric_version": hashlib.sha256(open(official_script.__file__, "rb").read()).hexdigest()}
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_persistence(run_dir, manifest):
+    return PersistenceBaseline.load(run_dir / "model.json", split_hash=manifest["split_hash"],
+                                    fit_ids_hash=manifest["fit_ids_hash"])
 
 
 def write(path, data):
@@ -128,8 +134,8 @@ def test_predictions_carry_the_truth_of_the_split(frozen):
 def test_models_never_see_the_labels(frozen):
     seen = []
 
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
 
         def predict(windows, folder, run_id):
             seen.append(windows)
@@ -144,8 +150,8 @@ def test_models_never_see_the_labels(frozen):
 
 
 def test_row_order_of_a_model_does_not_matter(frozen):
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
         return lambda windows, folder, run_id: (model.predict(windows, run_id).sample(frac=1, random_state=0), {})
 
     expected = frozen.evaluate().table
@@ -153,8 +159,8 @@ def test_row_order_of_a_model_does_not_matter(frozen):
 
 
 def test_model_that_skips_windows_is_rejected(frozen):
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
         return lambda windows, folder, run_id: (model.predict(windows, run_id).iloc[9:], {})
 
     with pytest.raises(ContractError, match="hidden/45.25/0"):
@@ -165,8 +171,8 @@ def test_model_that_skips_windows_is_rejected(frozen):
     ("last_raw", -7.0), ("target_date", "1999-01-01"), ("horizon_days", 1)])
 def test_predictions_for_other_windows_or_days_are_rejected(frozen, column, value):
     # sample_id giusto ma dati di un'altra finestra: non si corregge in silenzio, la previsione è sbagliata.
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
 
         def predict(windows, folder, run_id):
             table = model.predict(windows, run_id)
@@ -190,8 +196,10 @@ def test_lightgbm_runs_once_features_are_available(frozen):
     trees = {k: {"q10": 5, "q50": 5, "q90": 5} for k in INDICES}
     model = LightGBMBaseline(min_child_samples=5).refit(features_for(None, train), train, trees, split_hash="s")
     model.save(frozen.run("e0b") / "model.json")
+    fit_ids = {"fit_ids_hash": hash_ids(train["sample_id"])}
     write(frozen.run("e0b") / "run_manifest.json",
-          {"run_id": "e0b", "status": "completed", "synthetic": False, **SHARED})
+          {"run_id": "e0b", "status": "completed", "synthetic": False, **SHARED, **fit_ids})
+    frozen.data |= fit_ids
     frozen.data["models"] = [frozen.entry("e0b", "lightgbm", "model.json", "run_manifest.json")]
     frozen.freeze()
 
@@ -208,6 +216,7 @@ def test_lightgbm_runs_once_features_are_available(frozen):
     ({"split_hash": "altro"}, "split_hash"),
     ({"data_hash": "altro"}, "data_hash"),
     ({"metric_version": "altro"}, "metric_version"),
+    ({"fit_ids_hash": "altro"}, "fit_ids_hash"),  # tuning e refit mescolati
     ({"run_id": "altra"}, "run_id"),
 ])
 def test_run_not_fit_for_the_final_evaluation_is_rejected(frozen, changes, match):
@@ -220,6 +229,17 @@ def test_file_changed_after_the_freeze_is_rejected(frozen):
     path = frozen.run("s42") / "model.json"
     path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(ContractError, match="model.json"):
+        frozen.evaluate()
+
+
+def test_tuning_model_in_a_refit_run_is_rejected(frozen):
+    # La run dichiara le finestre giuste, ma model.json è quello stimato su altre.
+    last = np.full((5, 3), 0.5)
+    tuning = PersistenceBaseline().fit(make_targets(last, np.full((5, 3, 3), 0.5), split="train"))
+    tuning.save(frozen.run("s42") / "model.json", split_hash="s")
+    frozen.data["models"][0] = frozen.entry("s42", "persistence", "model.json", "run_manifest.json")
+    frozen.freeze()
+    with pytest.raises(ContractError, match="finestre"):
         frozen.evaluate()
 
 
