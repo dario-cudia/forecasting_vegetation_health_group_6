@@ -62,7 +62,7 @@ Se E6 non batte E5/E4b, il miglior modello semplice rimane il candidato finale. 
 
 ## 3. Metriche e aggregazioni
 
-Tutte le metriche di reporting su scala originale dopo inverse transform. Le **metriche ufficiali** si calcolano solo con `metrics()` dello script dei docenti (`metrics.py`, copiato invariato in `src/official_metrics.py`): per split e per indice, su tutti gli item (finestra, passo) validi dello split. Un item è escluso se il target è NaN (`target_mask`) o se `abs(target) > 1`. Input: `pred[N,3,3,Q]` con quantili crescenti .1/.5/.9, `target[N,3,3]` con NaN dove mancante, `naive[N,3]` da `last_observation()` sugli array grezzi `history`/`history_mask`. Ordine indici NDVI/GNDVI/EVI. Pred non finita su target valido fa fallire lo script e invalida la run. Lo script restituisce anche `*_std`, deviazione standard di popolazione sugli item.
+Tutte le metriche di reporting su scala originale dopo inverse transform. Le **metriche ufficiali** si calcolano solo con `metrics()` dello script dei docenti (`metrics.py`, spostato invariato in `src/metrics.py`; il nostro wrapper è `src/metrics_wrapper.py`): per split e per indice, su tutti gli item (finestra, passo) validi dello split. Un item è escluso se il target è NaN (`target_mask`) o se `abs(target) > 1`. Input: `pred[N,3,3,Q]` con quantili crescenti .1/.5/.9, `target[N,3,3]` con NaN dove mancante, `naive[N,3]` da `last_observation()` sugli array grezzi `history`/`history_mask`. Ordine indici NDVI/GNDVI/EVI. Pred non finita su target valido fa fallire lo script e invalida la run. Lo script restituisce anche `*_std`, deviazione standard di popolazione sugli item.
 
 | Metrica | Formula sugli item validi di uno split e un indice | Interpretazione |
 |---|---|---|
@@ -83,7 +83,7 @@ Il CRPS teorico è 2 volte l'integrale della pinball sui quantili da 0 a 1: tre 
 
 ### 3.1 Fixture numeriche (test automatici)
 
-Caso semplice: y=0.6, last=0.5, q=[0.4,0.55,0.7]. MAE=0.05, RMSE=0.05, WMAPE=0.05/0.6, MASE=0.5, coverage=1, width=0.3. Pinball q10=0.02, q50=0.025, q90=0.01; mean=0.018333..., CRPS=0.032. Gli stessi numeri devono uscire sia dal wrapper sia da `official_metrics.metrics()`. Inoltre: E0a con q50=last dà MASE=1; un target con `abs(y)>1` viene escluso. Testare inoltre target identico alla previsione, quantili asimmetrici, target esattamente su bound, mask con NaN, zero denominatore, shape B=1, scaling lineare e CQR score negativo. Tolleranza float appropriata (es. 1e-6).
+Caso semplice: y=0.6, last=0.5, q=[0.4,0.55,0.7]. MAE=0.05, RMSE=0.05, WMAPE=0.05/0.6, MASE=0.5, coverage=1, width=0.3. Pinball q10=0.02, q50=0.025, q90=0.01; mean=0.018333..., CRPS=0.032. Gli stessi numeri devono uscire sia dal wrapper sia da `src.metrics.metrics()`. Inoltre: E0a con q50=last dà MASE=1; un target con `abs(y)>1` viene escluso. Testare inoltre target identico alla previsione, quantili asimmetrici, target esattamente su bound, mask con NaN, zero denominatore, shape B=1, scaling lineare e CQR score negativo. Tolleranza float appropriata (es. 1e-6).
 
 ## 4. Esperimenti obbligatori: definizioni e controlli
 
@@ -106,7 +106,7 @@ E2F aggiunto per evitare confronto iniquo tra MLP past-only e core future-enable
 
 ### E0a — Persistence probabilistica
 
-Per ogni passo h e indice k, sui soli fit calcolare residui raw `r=y-last`; stimare quantili empirici .1 e .9 (default NumPy linear quantile, salvare metodo e n). q50=last per tutte le finestre; q10=last+min(Q10(r),0), q90=last+max(Q90(r),0). Il clipping alla mediana preserva persistenza centrale e ordering; dichiarare frequenza. Nessun fit su validation. Non stimare residual quantiles a partire dagli errori dei test. Una sola run deterministica. Output esattamente come altri modelli.
+Per ogni passo h e indice k, sui soli fit calcolare residui raw `r=y-last`; stimare quantili empirici .1 e .9 (default NumPy linear quantile, salvare metodo e n). q50=last per tutte le finestre; q10=last+min(Q10(r),0), q90=last+max(Q90(r),0). Il clipping alla mediana preserva persistenza centrale e ordering; dichiarare frequenza. Se un indice non è mai osservato nella storia, `last` non esiste: usare i quantili .1/.5/.9 dei target di fit della stessa cella (h,k) e dichiarare il numero di finestre. Nessun fit su validation. Non stimare residual quantiles a partire dagli errori dei test. Una sola run deterministica. Output esattamente come altri modelli.
 
 ### E0b — LightGBM a quantili
 

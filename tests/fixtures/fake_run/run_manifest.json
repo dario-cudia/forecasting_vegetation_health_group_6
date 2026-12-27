@@ -1,0 +1,56 @@
+{
+  "experiment_id": "F-MODEL.2",
+  "reference_id": null,
+  "run_id": "fake_run_seed0",
+  "seed": 0,
+  "status": "completed",
+  "commit": "fake",
+  "data_hash": "fake",
+  "split_hash": "fake",
+  "scaler_hash": "fake",
+  "config_hash": "6b22007f34d80ccabba2e42c6ec7b756c1ff1f0c80592ea68a4c14a537e256f7",
+  "metric_version": "c22102d45fff2e384181b17fc8e943b216e120d2193acd3b41f52dee5bc8f9ad",
+  "model_params": 3,
+  "best_epoch": 5,
+  "wall_time_s": null,
+  "device": "cpu",
+  "peak_memory_if_available": null,
+  "val_spatial_pinball": 0.013709045076193192,
+  "val_temporal_pinball": 0.012310852386284425,
+  "val_spatial_rmse_by_index": {
+    "NDVI": 0.05374703003208652,
+    "GNDVI": 0.060475338897560016,
+    "EVI": 0.04425167970811888
+  },
+  "val_temporal_rmse_by_index": {
+    "NDVI": 0.03516907316372335,
+    "GNDVI": 0.059087215780081304,
+    "EVI": 0.05243286092022275
+  },
+  "coverage": {
+    "val_spatial": {
+      "NDVI": 0.696969696969697,
+      "GNDVI": 0.5714285714285714,
+      "EVI": 0.7419354838709677
+    },
+    "val_temporal": {
+      "NDVI": 0.8529411764705882,
+      "GNDVI": 0.7575757575757576,
+      "EVI": 0.7352941176470589
+    }
+  },
+  "width": {
+    "val_spatial": {
+      "NDVI": 0.10000000149011612,
+      "GNDVI": 0.10000000149011612,
+      "EVI": 0.10000000149011612
+    },
+    "val_temporal": {
+      "NDVI": 0.10000000149011612,
+      "GNDVI": 0.10000000149011612,
+      "EVI": 0.10000000149011612
+    }
+  },
+  "notes": "Run finta F-MODEL.2 generata da src/fakes/fake_run.py: mai nei risultati.",
+  "synthetic": true
+}
