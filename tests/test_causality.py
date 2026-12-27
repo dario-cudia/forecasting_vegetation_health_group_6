@@ -1,14 +1,18 @@
 """Test di causalità dei modelli ricorrenti (Roadmap §6, gate G4).
 
 Una previsione per il giorno t può usare solo ciò che si sa fino a t. B aggiunge qui E3, E5 ed E6:
-basta una voce in MODELS, i test sono gli stessi per tutti.
+basta una voce in MODELS, i test sono gli stessi per tutti. Ogni test gira su CPU e su ogni GPU
+disponibile (CUDA, MPS): la GRU su GPU usa un'altra implementazione.
 """
 import pytest
 import torch
 
-from src.contracts import ContractError
+from src.contracts import MODEL_INPUT_KEYS, ContractError
+from src.device import batch_to_device
 from src.models.gru import DualPathway
-from tests.recurrent_inputs import StandInHead, make_inputs, run
+from tests import recurrent_inputs
+from tests.accelerators import ALL_DEVICES
+from tests.recurrent_inputs import StandInHead, make_inputs
 
 MODELS = {
     "e4a": lambda: DualPathway(StandInHead(), use_future_weather=False),
@@ -16,10 +20,23 @@ MODELS = {
 }
 
 
+@pytest.fixture(params=ALL_DEVICES)
+def device(request):
+    return torch.device(request.param)
+
+
 @pytest.fixture(params=MODELS)
-def model(request):
+def model(request, device):
     torch.manual_seed(0)
-    return MODELS[request.param]().eval()
+    return MODELS[request.param]().eval().to(device)
+
+
+def run(model, batch):
+    """Forward sul device del modello; i batch dei test nascono su CPU."""
+    device = next(model.parameters()).device
+    pred = recurrent_inputs.run(model, batch_to_device({k: batch[k] for k in MODEL_INPUT_KEYS}, device))
+    assert pred.device.type == device.type
+    return pred
 
 
 def close(a, b):
