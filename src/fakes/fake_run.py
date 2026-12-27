@@ -42,7 +42,7 @@ N_EPOCHS = 5
 MISSING_RATE = 0.1
 
 MANIFEST_FIELDS = (
-    "experiment_id", "reference_id", "run_id", "seed", "status", "commit", "data_hash",
+    "experiment_id", "reference_id", "run_id", "seed", "status", "phase", "commit", "data_hash",
     "split_hash", "scaler_hash", "config_hash", "metric_version", "model_params", "best_epoch",
     "wall_time_s", "device", "peak_memory_if_available", "val_spatial_pinball",
     "val_temporal_pinball", "val_spatial_rmse_by_index", "val_temporal_rmse_by_index",
@@ -143,6 +143,7 @@ def write_fake_run(out_dir: str | Path, seed: int = 0) -> Path:
         "run_id": run_id,
         "seed": seed,
         "status": "completed",
+        "phase": "tuning",
         "commit": "fake",
         "data_hash": "fake",
         "split_hash": "fake",

@@ -40,6 +40,7 @@ Uso:  python -m src.evaluate --frozen-config runs/final_manifest.json --split id
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -59,7 +60,7 @@ from src.calibrate import CQR_FILE, RECORD_FILE, RUN_MANIFEST, ensemble_quantile
 from src.contracts import INDICES, PREDICTION_COLUMNS, ContractError, check_predictions
 from src.files import sha256_file, write_json
 from src.metrics import TARGET_NAMES, last_observation
-from src.metrics_wrapper import N_STEPS, naive_from_arrays, official_metrics
+from src.metrics_wrapper import LAST_RAW_TOL, N_STEPS, naive_from_arrays, official_metrics
 
 # Chiavi del .npz lette dal valutatore. future_noise è escluso di proposito.
 REQUIRED_KEYS = ("history", "history_mask", "history_timestamps", "target", "target_mask", "target_timestamps")
@@ -71,11 +72,14 @@ MANIFEST_VERSION = 1
 MODEL_FILE = "model.json"  # nome fisso nella cartella della run
 SAME_AS_FROZEN = ("data_hash", "split_hash", "metric_version")
 FROZEN_FIELDS = ("format_version", "synthetic", "commit", *SAME_AS_FROZEN, "target_threshold", "models")
-# Split ufficiali: cartella e numero di finestre della release (Esperimenti §2.1).
+# Split ufficiali: cartella, numero di finestre e data_fingerprint della release (Esperimenti §2.1).
 OFFICIAL_SPLITS = {
-    "id": ("val_chopped_multi_output_clear_sky", 3336),
-    "ood-s": ("ood-s_chopped_multi_output_clear_sky", 25576),
-    "ood-t": ("ood-t_chopped_multi_output_clear_sky", 6511),
+    "id": ("val_chopped_multi_output_clear_sky", 3336,
+           "e8b0987582c2b8a04ad76e6a8165186fb359cb91165af2700e5ed2e49814404b"),
+    "ood-s": ("ood-s_chopped_multi_output_clear_sky", 25576,
+              "646920fd6545caab249b260e6efe9319790c7dc30559d7425e57237a23d47bcc"),
+    "ood-t": ("ood-t_chopped_multi_output_clear_sky", 6511,
+              "0f0f64a1a413a337d5a9529a3611761c643199b05e924b0c8a55c1fa71ea8902"),
 }
 HIDDEN = "hidden"
 METRICS_SCRIPT = Path(__file__).with_name("metrics.py")
@@ -159,6 +163,20 @@ def read_area(npz_path: str | Path) -> Area:
 def read_split(folder: str | Path) -> list[Area]:
     """Tutte le aree di una cartella, in ordine di nome; `scaler.json` non è un'area."""
     return [read_area(p) for p in sorted(Path(folder).glob("*.npz"), key=lambda p: p.stem)]
+
+
+def data_fingerprint(folder: str | Path) -> str:
+    """SHA-256 di nomi e contenuto delle aree di una cartella (`.npz` e relativo `.json`).
+
+    Nei `.json` i fine riga non contano: git li converte in CRLF su Windows. Gli altri file, come lo
+    `scaler.json` che non si usa, restano fuori.
+    """
+    digest = hashlib.sha256()
+    for npz in sorted(Path(folder).glob("*.npz"), key=lambda p: p.name):
+        meta = npz.with_suffix(".json").read_bytes().replace(b"\r\n", b"\n")
+        for name, content in ((npz.name, npz.read_bytes()), (f"{npz.stem}.json", meta)):
+            digest.update(f"{name}\0{hashlib.sha256(content).hexdigest()}\n".encode())
+    return digest.hexdigest()
 
 
 def _days(timestamps) -> np.ndarray:
@@ -272,6 +290,7 @@ class Evaluation:
     predictions: dict[str, pd.DataFrame]  # run_id -> tabella delle predizioni del contratto
     diagnostics: dict[str, dict]
     n_windows: int
+    data_fingerprint: str  # file su cui si è valutato
 
 
 def _check_manifest(manifest: dict) -> None:
@@ -348,8 +367,10 @@ def load_frozen(
         run_id, kind = entry["run_id"], entry["kind"]
         if not re.fullmatch(r"\w[\w.-]*", run_id):
             raise ContractError(f"run_id {run_id!r}: ammessi solo lettere, cifre, punto, trattino e _")
-        if run_id in known:
-            raise ContractError(f"run_id ripetuto {run_id}")
+        # Maiuscole e minuscole non bastano a distinguerli: su Windows e macOS i file si sovrascriverebbero.
+        same = [k for k in known if k.casefold() == run_id.casefold()]
+        if same:
+            raise ContractError(f"run_id ripetuto {run_id}, c'è già {same[0]}")
         needed = entry["members"] if kind == "ensemble" else [entry["base"]] if kind == "cqr" else []
         absent = [r for r in needed if r not in known]
         if absent:
@@ -377,15 +398,28 @@ def load_frozen(
 
 
 def _aligned(table: pd.DataFrame, windows: pd.DataFrame, run_id: str) -> pd.DataFrame:
-    """Predizioni nell'ordine delle finestre; devono coprirle tutte e sole."""
+    """Predizioni nell'ordine delle finestre; devono coprirle tutte e sole, con le stesse date e lo stesso `last`.
+
+    Se date o `last_raw` non tornano, il modello ha previsto su dati diversi da quelli del suo sample_id.
+    """
     key = ["sample_id", "query", "index"]
     check_predictions(table)
     got, expected = pd.MultiIndex.from_frame(table[key]), pd.MultiIndex.from_frame(windows[key])
     missing, extra = expected.difference(got), got.difference(expected)
     if len(missing) or len(extra):
         raise ContractError(f"{run_id}: predizioni mancanti {list(missing[:3])}, in più {list(extra[:3])}")
-    quantiles = table.set_index(got)[["q10", "q50", "q90"]].reindex(expected).reset_index(drop=True)
-    return windows.assign(run_id=run_id, **quantiles)[list(PREDICTION_COLUMNS)]
+    table = table.set_index(got).reindex(expected).reset_index(drop=True)
+    windows = windows.reset_index(drop=True)
+    matches = {
+        "target_date": table["target_date"].astype(str) == windows["target_date"].astype(str),
+        "horizon_days": table["horizon_days"] == windows["horizon_days"],
+        "last_raw": np.isclose(table["last_raw"], windows["last_raw"], rtol=0.0, atol=LAST_RAW_TOL, equal_nan=True),
+    }
+    for column, ok in matches.items():
+        if not ok.all():
+            wrong = list(windows.loc[~ok, "sample_id"].unique()[:3])
+            raise ContractError(f"{run_id}: {column} diverso da quello delle finestre {wrong}")
+    return windows.assign(run_id=run_id, **table[["q10", "q50", "q90"]])[list(PREDICTION_COLUMNS)]
 
 
 def evaluate_frozen(
@@ -395,6 +429,7 @@ def evaluate_frozen(
     *,
     loaders: Mapping[str, Loader] | None = None,
     expected_windows: int | None = None,
+    expected_fingerprint: str | None = None,
 ) -> Evaluation:
     """Previsioni e metriche ufficiali di tutti i modelli del manifest sulle aree di `folder`."""
     manifest_path, folder = Path(manifest_path), Path(folder)
@@ -409,6 +444,9 @@ def evaluate_frozen(
     n_windows = sum(a.target.shape[0] for a in areas)
     if expected_windows is not None and n_windows != expected_windows:
         raise ContractError(f"split {split!r}: {n_windows} finestre, la release ne ha {expected_windows}")
+    fingerprint = data_fingerprint(folder)
+    if expected_fingerprint is not None and fingerprint != expected_fingerprint:
+        raise ContractError(f"split {split!r}: i file in {folder} non sono quelli della release")
     truth = pd.concat([targets_table(a, split) for a in areas], ignore_index=True)
     windows = truth.assign(y_raw=np.nan, y_valid=False)
 
@@ -430,7 +468,7 @@ def evaluate_frozen(
         predictions[run_id] = table.assign(y_raw=truth["y_raw"], y_valid=truth["y_valid"])
         results = evaluate_split(predictions[run_id], areas, split, threshold=manifest["target_threshold"])
         rows += [{"run_id": run_id, "split": split, "index": name, **results[name]} for name in INDICES]
-    return Evaluation(pd.DataFrame(rows), predictions, diagnostics, n_windows)
+    return Evaluation(pd.DataFrame(rows), predictions, diagnostics, n_windows, fingerprint)
 
 
 def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
@@ -442,7 +480,8 @@ def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
         for run_id, table in result.predictions.items():
             table.to_csv(tmp / "predictions" / f"{run_id}.csv", index=False, lineterminator="\n")
         result.table.to_csv(tmp / "table.csv", index=False, na_rep="NA", lineterminator="\n")
-        record = {**record, "n_windows": result.n_windows, "diagnostics": result.diagnostics}
+        record = {**record, "n_windows": result.n_windows, "data_fingerprint": result.data_fingerprint,
+                  "diagnostics": result.diagnostics}
         write_json(tmp / "evaluation.json", record)
         os.rename(tmp, target)
     except BaseException:
@@ -460,11 +499,12 @@ def _run_final(args: argparse.Namespace) -> None:
             "tecnico, documentare il motivo in docs/protocol_decisions.md e spostare quanto indicato"
         )
     if args.split == HIDDEN:
-        folder, expected = Path(args.folder), None
+        folder, expected, fingerprint = Path(args.folder), None, None
     else:
-        name, expected = OFFICIAL_SPLITS[args.split]
+        name, expected, fingerprint = OFFICIAL_SPLITS[args.split]
         folder = Path(args.data_root) / name
-    result = evaluate_frozen(args.frozen_config, folder, args.split, expected_windows=expected)
+    result = evaluate_frozen(args.frozen_config, folder, args.split, expected_windows=expected,
+                             expected_fingerprint=fingerprint)
 
     manifest = Path(args.frozen_config)
     record = {

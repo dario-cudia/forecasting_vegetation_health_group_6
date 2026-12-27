@@ -35,6 +35,7 @@ import json
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -81,8 +82,9 @@ def ensemble_quantiles(tables: Sequence[pd.DataFrame], run_id: str) -> pd.DataFr
             if not first[c].equals(other[c]):
                 raise ContractError(f"ensemble: {c} diverso fra {run} e {runs[0]}, dati non allineati")
         quantiles.append(other[QUANTILE_COLUMNS].to_numpy(dtype=float))
-    if all(np.array_equal(q, quantiles[0]) for q in quantiles[1:]):
-        raise ContractError("ensemble: membri identici, stesso checkpoint o modello deterministico")
+    same = [(a, b) for (a, qa), (b, qb) in combinations(zip(runs, quantiles, strict=True), 2) if np.array_equal(qa, qb)]
+    if same:
+        raise ContractError(f"ensemble: membri identici {same}, stesso checkpoint o modello deterministico")
 
     out = tables[0].reset_index(drop=True).assign(run_id=run_id)
     out[QUANTILE_COLUMNS] = np.mean(quantiles, axis=0)
