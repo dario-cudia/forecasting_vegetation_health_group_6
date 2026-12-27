@@ -106,7 +106,7 @@ E2F aggiunto per evitare confronto iniquo tra MLP past-only e core future-enable
 
 ### E0a — Persistence probabilistica
 
-Per ogni passo h e indice k, sui soli fit calcolare residui raw `r=y-last`; stimare quantili empirici .1 e .9 (default NumPy linear quantile, salvare metodo e n). q50=last per tutte le finestre; q10=last+min(Q10(r),0), q90=last+max(Q90(r),0). Il clipping alla mediana preserva persistenza centrale e ordering; dichiarare frequenza. Nessun fit su validation. Non stimare residual quantiles a partire dagli errori dei test. Una sola run deterministica. Output esattamente come altri modelli.
+Per ogni passo h e indice k, sui soli fit calcolare residui raw `r=y-last`; stimare quantili empirici .1 e .9 (default NumPy linear quantile, salvare metodo e n). q50=last per tutte le finestre; q10=last+min(Q10(r),0), q90=last+max(Q90(r),0). Il clipping alla mediana preserva persistenza centrale e ordering; dichiarare frequenza. Se un indice non è mai osservato nella storia, `last` non esiste: usare i quantili .1/.5/.9 dei target di fit della stessa cella (h,k) e dichiarare il numero di finestre. Nessun fit su validation. Non stimare residual quantiles a partire dagli errori dei test. Una sola run deterministica. Output esattamente come altri modelli.
 
 ### E0b — LightGBM a quantili
 
