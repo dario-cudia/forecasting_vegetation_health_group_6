@@ -13,7 +13,8 @@ sugli array grezzi.
 Valutazione finale (Roadmap §8–9): `evaluate_frozen` legge un manifest congelato, controlla che ogni
 file sia quello del freeze e che nessuna run sia finta, fallita o di un altro split, poi fa prevedere
 i modelli su finestre senza etichette. I target si aggiungono solo per calcolare le metriche. Qui non
-si stima nulla. Ogni split si valuta una sola volta per configurazione congelata.
+si stima nulla. Ogni split si valuta una sola volta per configurazione congelata: se la cartella in
+`runs/final` o la tabella versionata in `results/` esiste già, il comando si ferma.
 
 Manifest, scritto da `src.freeze` (percorsi relativi alla sua cartella; membri e base prima di chi li usa):
 
@@ -24,6 +25,9 @@ Manifest, scritto da `src.freeze` (percorsi relativi alla sua cartella; membri e
         "files": {"run_manifest.json": SHA-256, "model.pt": SHA-256, ...}},
        {"run_id": "e10a", "kind": "ensemble", "members": ["e6_seed42", ...]},
        {"run_id": "e10b", "kind": "cqr", "base": "e10a", "run_dir": "e10b", "files": {"cqr.json": SHA-256}}]}
+
+`files` elenca tutti i file che stanno direttamente nella cartella della run. Un loader legge solo quelli,
+mai le sottocartelle, che non sono congelate.
 
 Ogni altro `kind` ha un loader: funzione (run_dir, split_hash) -> predict, dove
 predict(finestre senza etichette, cartella dello split, run_id) -> (tabella delle predizioni, diagnostiche).
@@ -292,6 +296,11 @@ def _run_dir(entry: dict, root: Path) -> Path:
     for name, expected in entry["files"].items():
         if sha256_file(folder / name) != expected:
             raise ContractError(f"{entry['run_id']}: {name} è cambiato dopo il freeze")
+    # I file nascosti (.DS_Store) li crea il sistema e nessun loader li legge.
+    present = {p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")}
+    unlisted = sorted(present - set(entry["files"]))
+    if unlisted:
+        raise ContractError(f"{entry['run_id']}: {unlisted} non sono fra i file congelati")
     return folder
 
 
@@ -425,10 +434,12 @@ def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
 
 def _run_final(args: argparse.Namespace) -> None:
     target = Path(args.out) / args.split
-    if target.exists():
+    summary = Path(args.results) / f"final_{args.split}.csv"  # versionata: vale anche per gli altri cloni
+    done = [str(p) for p in (target, summary) if p.exists()]
+    if done:
         raise ContractError(
-            f"{target}: split già valutato. Il protocollo lo permette una sola volta; dopo un bug tecnico, "
-            "documentare il motivo in docs/protocol_decisions.md e spostare questa cartella"
+            f"{' e '.join(done)}: split già valutato. Il protocollo lo permette una sola volta; dopo un bug "
+            "tecnico, documentare il motivo in docs/protocol_decisions.md e spostare quanto indicato"
         )
     if args.split == HIDDEN:
         folder, expected = Path(args.folder), None
@@ -445,7 +456,6 @@ def _run_final(args: argparse.Namespace) -> None:
         "evaluated_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     write_evaluation(result, target, record)
-    summary = Path(args.results) / f"final_{args.split}.csv"
     summary.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(target / "table.csv", summary)
     shown = ["run_id", "index", "n_items", "rmse", "mase", "pinball_loss", "crps", "coverage", "interval_width"]
