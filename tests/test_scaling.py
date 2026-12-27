@@ -19,6 +19,7 @@ from tests.area_files import FEATURE_NAMES, write_area
 N_FEAT = len(FEATURE_NAMES)
 VEG = slice(18, 21)
 SPLIT_HASH = "abc123"
+FIT_IDS = ["train/29SND/0", "train/29SND/1"]  # finestre della fixture `scaler`
 
 
 def objects(items):
@@ -249,7 +250,7 @@ class TestFile:
     def test_save_and_load_give_the_same_scaler(self, scaler, tmp_path):
         path = tmp_path / "runs" / "scaler_fit.json"
         scaler.save(path)
-        assert load_scaler(path, split_hash=SPLIT_HASH) == scaler
+        assert load_scaler(path, split_hash=SPLIT_HASH, fit_ids=FIT_IDS) == scaler
         assert [p.name for p in path.parent.iterdir()] == ["scaler_fit.json"]  # nessun file temporaneo
 
     def test_file_is_readable_and_complete(self, scaler, tmp_path):
@@ -266,14 +267,24 @@ class TestFile:
     def test_scaler_of_another_split_is_refused(self, scaler, tmp_path):
         scaler.save(tmp_path / "s.json")
         with pytest.raises(ContractError, match="split"):
-            load_scaler(tmp_path / "s.json", split_hash="altro")
+            load_scaler(tmp_path / "s.json", split_hash="altro", fit_ids=FIT_IDS)
+
+    def test_scaler_of_other_windows_is_refused(self, scaler, tmp_path):
+        # Tuning e refit hanno lo stesso splits.json: li distinguono solo le finestre usate.
+        scaler.save(tmp_path / "s.json")
+        with pytest.raises(ContractError, match="finestre"):
+            load_scaler(tmp_path / "s.json", split_hash=SPLIT_HASH, fit_ids=[*FIT_IDS, "train/30TXQ/0"])
+
+    def test_order_of_fit_windows_does_not_matter(self, scaler, tmp_path):
+        scaler.save(tmp_path / "s.json")
+        assert load_scaler(tmp_path / "s.json", split_hash=SPLIT_HASH, fit_ids=FIT_IDS[::-1]) == scaler
 
     def test_official_scaler_json_is_refused(self, tmp_path):
         # formato degli scaler.json distribuiti con i dati: vietati nel protocollo
         path = tmp_path / "scaler.json"
         path.write_text(json.dumps({"mode": "standardization_arcsinh", "eps": 1e-5, "mean": [0.0]}))
         with pytest.raises(ContractError, match="scaler.json"):
-            load_scaler(path, split_hash=SPLIT_HASH)
+            load_scaler(path, split_hash=SPLIT_HASH, fit_ids=FIT_IDS)
 
 
 class TestHashSplit:
