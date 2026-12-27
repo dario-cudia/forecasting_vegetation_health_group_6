@@ -6,6 +6,7 @@ from torch import nn
 from src.contracts import WX_FOURIER, WX_IS_FUTURE, WX_METEO, WX_MISSING, QuantileModel, check_batch, check_model_output
 from src.device import batch_to_device
 from src.models.gru import DualPathway, mask_future_weather
+from tests.accelerators import ACCELERATORS
 from tests.recurrent_inputs import StandInHead, make_inputs, run
 
 
@@ -102,6 +103,41 @@ class TestArchitecture:
         (run(model, batch) - batch["y"][..., None]).abs().mean().backward()
         for name, p in model.named_parameters():
             assert p.grad is not None and p.grad.abs().sum() > 0, name
+
+
+@both
+@pytest.mark.parametrize("accelerator", ACCELERATORS)
+class TestTrainingOnAccelerator:
+    """Su CUDA il backward della GRU esiste solo in train(): qui dropout=0 lo rende confrontabile."""
+
+    def gradients(self, future, device):
+        model = build(future, dropout=0.0).train().to(device)
+        batch = batch_to_device(make_inputs(), torch.device(device))
+        (run(model, batch) - batch["y"][..., None]).square().mean().backward()
+        return {name: p.grad for name, p in model.named_parameters()}
+
+    def test_gradients_match_cpu(self, future, accelerator):
+        got, expected = self.gradients(future, accelerator), self.gradients(future, "cpu")
+        for name, grad in got.items():
+            assert grad.device.type == accelerator, name
+            assert grad.abs().sum() > 0, name
+            torch.testing.assert_close(
+                grad.cpu(), expected[name], atol=1e-5, rtol=1e-3, msg=lambda m, n=name: f"{n}: {m}"
+            )
+
+    def test_loss_goes_down(self, future, accelerator):
+        model = build(future).train().to(accelerator)
+        batch = batch_to_device(make_inputs(), torch.device(accelerator))
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-2)
+        losses = []
+        for _ in range(30):
+            optimizer.zero_grad()
+            loss = (run(model, batch) - batch["y"][..., None]).square().mean()
+            loss.backward()
+            optimizer.step()
+            losses.append(loss.item())
+        assert losses[-1] < 0.5 * losses[0]
+        check_model_output(run(model.eval(), batch), batch)
 
 
 class TestMaskFutureWeather:
