@@ -4,6 +4,9 @@ Definizione (Esperimenti §4, E0a): per ogni passo h e indice k, sui soli fit, r
 r = y - last; q50 = last; q10 = last + min(Q10(r), 0); q90 = last + max(Q90(r), 0), con i
 quantili empirici di default di NumPy (lineari).
 """
+import json
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,7 +14,10 @@ import pytest
 from src.baselines import PersistenceBaseline
 from src.contracts import INDICES, ContractError, check_predictions
 from src.evaluate import TARGET_COLUMNS, evaluate_split, read_area, targets_table
+from src.files import hash_ids
 from tests.area_files import write_area
+
+FIT_HASH = hash_ids(f"fit/90ZZA/{i}" for i in range(5))  # finestre di residual_case
 
 
 def make_targets(last, y, valid=None, split="fit"):
@@ -76,6 +82,33 @@ def test_median_is_last_value():
     targets = make_targets(last, y)
     pred = PersistenceBaseline().fit(targets).predict(targets, run_id="e0a")
     np.testing.assert_allclose(pred["q50"], targets["last_raw"])
+
+
+def test_index_never_observed_uses_fit_target_quantiles():
+    # Senza `last` non c'è persistenza: si usano i quantili dei target di fit della stessa cella.
+    # (passo 0, NDVI): y = 0.4, 0.5, 0.6, 0.7, 0.8 -> Q10 = 0.44, Q50 = 0.6, Q90 = 0.76.
+    model = PersistenceBaseline().fit(make_targets(*residual_case()))
+    targets = make_targets([[np.nan, 0.4, 0.4]], np.full((1, 3, 3), 0.4), split="val")
+    with pytest.warns(RuntimeWarning, match="1 finestr"):
+        pred = model.predict(targets, run_id="e0a")
+
+    missing = cell(pred, 0, "NDVI")
+    assert [missing["q10"], missing["q50"], missing["q90"]] == pytest.approx([0.44, 0.6, 0.76])
+    assert np.isnan(missing["last_raw"])  # resta visibile nella tabella
+    assert cell(pred, 0, "GNDVI")["q50"] == pytest.approx(0.4)  # gli altri indici usano la persistenza
+
+
+def test_index_never_observed_does_not_stop_the_evaluation(tmp_path):
+    model = PersistenceBaseline().fit(make_targets(*residual_case()))
+    area = read_area(write_area(tmp_path, "45.25", np.full((2, 3, 3), 0.6), np.full((2, 3), 0.5)))
+    mask = area.history_mask.copy()
+    mask[0] = mask[0].copy()
+    mask[0][:, area.feature_names.index("target_history_avg_EVI_clear_sky")] = True
+    area = replace(area, history_mask=mask)
+    with pytest.warns(RuntimeWarning, match="1 finestr"):
+        pred = model.predict(targets_table(area, "hidden"), run_id="e0a")
+    res = evaluate_split(pred, [area], "hidden")
+    assert {name: res[name]["n_items"] for name in INDICES} == {"NDVI": 6, "GNDVI": 6, "EVI": 6}
 
 
 def test_offsets_are_clipped_at_the_median():
@@ -188,7 +221,8 @@ def test_mase_is_one_on_hidden_format_area(tmp_path):
 def test_saved_persistence_gives_the_same_predictions(tmp_path):
     targets = make_targets(*residual_case())
     model = PersistenceBaseline().fit(targets)
-    loaded = PersistenceBaseline.load(model.save(tmp_path / "e0a.json", split_hash="s"), split_hash="s")
+    path = model.save(tmp_path / "e0a.json", split_hash="s")
+    loaded = PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=FIT_HASH)
     assert loaded.state() == model.state()
     pd.testing.assert_frame_equal(loaded.predict(targets, "e0a"), model.predict(targets, "e0a"))
 
@@ -196,11 +230,28 @@ def test_saved_persistence_gives_the_same_predictions(tmp_path):
 def test_persistence_of_another_split_is_rejected(tmp_path):
     path = PersistenceBaseline().fit(make_targets(*residual_case())).save(tmp_path / "e0a.json", split_hash="s")
     with pytest.raises(ContractError, match="split"):
-        PersistenceBaseline.load(path, split_hash="altro")
+        PersistenceBaseline.load(path, split_hash="altro", fit_ids_hash=FIT_HASH)
+
+
+def test_persistence_of_other_windows_is_rejected(tmp_path):
+    # Tuning e refit hanno lo stesso splits.json: li distinguono solo le finestre di fit.
+    path = PersistenceBaseline().fit(make_targets(*residual_case())).save(tmp_path / "e0a.json", split_hash="s")
+    with pytest.raises(ContractError, match="finestre"):
+        PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=hash_ids(["fit/90ZZA/0"]))
 
 
 def test_foreign_file_is_not_a_persistence(tmp_path):
     path = tmp_path / "altro.json"
-    path.write_text('{"format_version": 1, "split_hash": "s"}', encoding="utf-8")
+    path.write_text('{"format_version": 2, "split_hash": "s"}', encoding="utf-8")
     with pytest.raises(ContractError, match="E0a"):
-        PersistenceBaseline.load(path, split_hash="s")
+        PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=FIT_HASH)
+
+
+def test_model_saved_without_target_quantiles_is_refused(tmp_path):
+    # Formato 1: senza target_q10/50/90 fallirebbe solo alla prima finestra con un indice mai osservato.
+    path = PersistenceBaseline().fit(make_targets(*residual_case())).save(tmp_path / "model.json", split_hash="s")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["format_version"] = 1
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ContractError, match="model.json"):
+        PersistenceBaseline.load(path, split_hash="s", fit_ids_hash=FIT_HASH)

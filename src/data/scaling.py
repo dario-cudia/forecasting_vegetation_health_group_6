@@ -16,7 +16,9 @@ Uso tipico:
 
     scaler = fit_scaler(areas, fit_ids, split_hash=hash_split(splits))
     scaler.save("runs/scaler_fit.json")
-    scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits))
+    scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits), fit_ids_hash=hash_ids(fit_ids))
+
+Lo scaler del tuning e quello del refit hanno lo stesso `split_hash`: li distingue `fit_ids_hash`.
 """
 from __future__ import annotations
 
@@ -34,7 +36,7 @@ import torch
 
 from src.contracts import ContractError
 from src.evaluate import HISTORY_COLUMNS, Area, sample_ids
-from src.files import write_json
+from src.files import hash_ids, write_json
 from src.metrics import TARGET_NAMES
 
 WEATHER_FEATURES = (
@@ -43,7 +45,7 @@ WEATHER_FEATURES = (
 )
 FIT_SPLIT = "train"  # unico split da cui si possono stimare statistiche
 LINEAR, ARCSINH = "standardization", "standardization_arcsinh"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2: aggiunto fit_ids_hash
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class Scaler:
     target: GroupStats
     eps: float
     split_hash: str
+    fit_ids_hash: str
     n_windows: int
 
     def _mean_std(self, stats: GroupStats, like: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -206,18 +209,24 @@ def fit_scaler(
         target=target.stats(tuple(TARGET_NAMES), LINEAR),
         eps=eps,
         split_hash=split_hash,
+        fit_ids_hash=hash_ids(ids),
         n_windows=len(ids),
     )
 
 
-def load_scaler(path: str | Path, *, split_hash: str) -> Scaler:
-    """Rilegge uno scaler salvato e verifica che sia stato stimato sullo split `split_hash`."""
+def load_scaler(path: str | Path, *, split_hash: str, fit_ids_hash: str) -> Scaler:
+    """Rilegge uno scaler e verifica split e finestre di fit.
+
+    `fit_ids_hash` è `hash_ids()` delle finestre su cui è stato addestrato il modello che usa lo scaler.
+    """
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.pop("format_version", None) != FORMAT_VERSION:
-        raise ContractError(f"{path.name}: non è uno scaler scritto da src.data.scaling")
+        raise ContractError(f"{path.name}: non è uno scaler di src.data.scaling in formato {FORMAT_VERSION}")
     if data["split_hash"] != split_hash:
         raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
+    if data["fit_ids_hash"] != fit_ids_hash:
+        raise ContractError(f"{path.name}: stimato su altre finestre di fit ({data['n_windows']}); tuning e refit?")
     groups = {
         key: GroupStats(**{k: v if k == "transform" else tuple(v) for k, v in data.pop(key).items()})
         for key in ("weather", "vegetation", "target")

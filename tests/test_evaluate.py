@@ -6,6 +6,7 @@ Qui si controllano solo formato e shape: le metriche vere restano a test_metrics
 """
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -84,6 +85,28 @@ def test_target_dates_and_horizons(tmp_path):
         row = cell(table, "hidden/45.25/0", query, "EVI")
         assert row["target_date"] == day
         assert row["horizon_days"] == horizon
+
+
+def horizons_with_hidden_observations(tmp_path, hidden):
+    """Anticipi dei tre passi quando mancano le osservazioni `hidden`: coppie (giorno, indice)."""
+    area = read_area(write_area(tmp_path, "45.25", flat(0.6), lasts()))
+    mask = area.history_mask.copy()
+    mask[0] = mask[0].copy()
+    for day, index in hidden:
+        mask[0][day, area.feature_names.index(f"target_history_avg_{index}_clear_sky")] = True
+    table = targets_table(replace(area, history_mask=mask), "hidden")
+    return [cell(table, "hidden/45.25/0", q, "NDVI")["horizon_days"] for q in range(3)]
+
+
+# area_files osserva gli indici nei giorni 0, 10 e 20 (l'ultimo della storia).
+@pytest.mark.parametrize("hidden, expected", [
+    ([(20, name) for name in INDICES], [20, 30, 40]),
+    ([(20, "EVI")], [20, 30, 40]),  # conta l'ultimo giorno con tutti e tre gli indici
+    ([(d, "EVI") for d in (0, 10, 20)] + [(20, "NDVI"), (20, "GNDVI")], [20, 30, 40]),  # EVI mai osservato
+    ([(d, name) for d in (0, 10, 20) for name in INDICES], [10, 20, 30]),  # nessuna osservazione: fine storia
+], ids=["ultimo-giorno-vuoto", "ultimo-giorno-parziale", "indice-mai-osservato", "storia-vuota"])
+def test_horizon_counts_from_last_observation(tmp_path, hidden, expected):
+    assert horizons_with_hidden_observations(tmp_path, hidden) == expected
 
 
 def test_last_raw_is_last_observed_index_value(tmp_path):

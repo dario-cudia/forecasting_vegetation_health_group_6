@@ -13,19 +13,26 @@ sugli array grezzi.
 Valutazione finale (Roadmap §8–9): `evaluate_frozen` legge un manifest congelato, controlla che ogni
 file sia quello del freeze e che nessuna run sia finta, fallita o di un altro split, poi fa prevedere
 i modelli su finestre senza etichette. I target si aggiungono solo per calcolare le metriche. Qui non
-si stima nulla. Ogni split si valuta una sola volta per configurazione congelata.
+si stima nulla. Ogni split si valuta una sola volta per configurazione congelata: se la cartella in
+`runs/final` o la tabella versionata in `results/` esiste già, il comando si ferma.
 
 Manifest (percorsi relativi alla sua cartella; membri e base prima di chi li usa):
 
     {"format_version": 1, "synthetic": false, "commit": ..., "data_hash": ..., "split_hash": ...,
-     "metric_version": SHA-256 di src/metrics.py, "target_threshold": 1.0,
+     "fit_ids_hash": ..., "metric_version": SHA-256 di src/metrics.py, "target_threshold": 1.0,
      "models": [
        {"run_id": "e6_seed42", "kind": "network", "run_dir": "e6_seed42",
         "files": {"run_manifest.json": SHA-256, "model.pt": SHA-256, ...}},
        {"run_id": "e10a", "kind": "ensemble", "members": ["e6_seed42", ...]},
        {"run_id": "e10b", "kind": "cqr", "base": "e10a", "run_dir": "e10b", "files": {"cqr.json": SHA-256}}]}
 
-Ogni altro `kind` ha un loader: funzione (run_dir, split_hash) -> predict, dove
+`fit_ids_hash` è unico: tutti i modelli finali usano le stesse finestre di fit (Esperimenti §6.1).
+
+`files` elenca tutti i file che stanno direttamente nella cartella della run. Un loader legge solo quelli,
+mai le sottocartelle, che non sono congelate.
+
+Ogni altro `kind` ha un loader: funzione (run_dir, manifest) -> predict; verifica che il modello venga da
+`split_hash` e `fit_ids_hash` del manifest. Poi
 predict(finestre senza etichette, cartella dello split, run_id) -> (tabella delle predizioni, diagnostiche).
 C'è quello di E0a (`persistence`); `lightgbm_loader` aspetta gli aggregati di A, le reti l'inferenza di B.
 
@@ -55,7 +62,7 @@ from src.calibrate import ensemble_quantiles, load_cqr
 from src.contracts import INDICES, PREDICTION_COLUMNS, ContractError, check_predictions
 from src.files import write_json
 from src.metrics import TARGET_NAMES, last_observation
-from src.metrics_wrapper import N_STEPS, naive_from_arrays, official_metrics
+from src.metrics_wrapper import LAST_RAW_TOL, N_STEPS, naive_from_arrays, official_metrics
 
 # Chiavi del .npz lette dal valutatore. future_noise è escluso di proposito.
 REQUIRED_KEYS = ("history", "history_mask", "history_timestamps", "target", "target_mask", "target_timestamps")
@@ -66,13 +73,16 @@ TARGET_COLUMNS = ("sample_id", "query", "index", "target_date", "horizon_days", 
 MANIFEST_VERSION = 1
 RUN_MANIFEST = "run_manifest.json"
 MODEL_FILE, CQR_FILE = "model.json", "cqr.json"  # nomi fissi nella cartella della run
-SAME_AS_FROZEN = ("data_hash", "split_hash", "metric_version")
+SAME_AS_FROZEN = ("data_hash", "split_hash", "fit_ids_hash", "metric_version")
 FROZEN_FIELDS = ("format_version", "synthetic", "commit", *SAME_AS_FROZEN, "target_threshold", "models")
-# Split ufficiali: cartella e numero di finestre della release (Esperimenti §2.1).
+# Split ufficiali: cartella, numero di finestre e data_fingerprint della release (Esperimenti §2.1).
 OFFICIAL_SPLITS = {
-    "id": ("val_chopped_multi_output_clear_sky", 3336),
-    "ood-s": ("ood-s_chopped_multi_output_clear_sky", 25576),
-    "ood-t": ("ood-t_chopped_multi_output_clear_sky", 6511),
+    "id": ("val_chopped_multi_output_clear_sky", 3336,
+           "e8b0987582c2b8a04ad76e6a8165186fb359cb91165af2700e5ed2e49814404b"),
+    "ood-s": ("ood-s_chopped_multi_output_clear_sky", 25576,
+              "646920fd6545caab249b260e6efe9319790c7dc30559d7425e57237a23d47bcc"),
+    "ood-t": ("ood-t_chopped_multi_output_clear_sky", 6511,
+              "0f0f64a1a413a337d5a9529a3611761c643199b05e924b0c8a55c1fa71ea8902"),
 }
 HIDDEN = "hidden"
 _METRICS_SCRIPT = Path(__file__).with_name("metrics.py")
@@ -158,15 +168,46 @@ def read_split(folder: str | Path) -> list[Area]:
     return [read_area(p) for p in sorted(Path(folder).glob("*.npz"), key=lambda p: p.stem)]
 
 
+def data_fingerprint(folder: str | Path) -> str:
+    """SHA-256 di nomi e contenuto delle aree di una cartella (`.npz` e relativo `.json`).
+
+    Nei `.json` i fine riga non contano: git li converte in CRLF su Windows. Gli altri file, come lo
+    `scaler.json` che non si usa, restano fuori.
+    """
+    digest = hashlib.sha256()
+    for npz in sorted(Path(folder).glob("*.npz"), key=lambda p: p.name):
+        meta = npz.with_suffix(".json").read_bytes().replace(b"\r\n", b"\n")
+        for name, content in ((npz.name, npz.read_bytes()), (f"{npz.stem}.json", meta)):
+            digest.update(f"{name}\0{hashlib.sha256(content).hexdigest()}\n".encode())
+    return digest.hexdigest()
+
+
 def _days(timestamps) -> np.ndarray:
     return np.array([str(t)[:10] for t in timestamps], dtype="datetime64[D]")
+
+
+def _last_observation_days(area: Area) -> np.ndarray:
+    """(N,) ultimo giorno di storia con tutti e tre gli indici osservati (Architettura §2.1).
+
+    Se un giorno così non c'è, vale l'ultimo con almeno un indice; senza osservazioni, l'ultimo di storia.
+    """
+    cols = [area.feature_names.index(c) for c in HISTORY_COLUMNS]
+    last = []
+    for history, mask, days in zip(area.history, area.history_mask, area.history_timestamps, strict=True):
+        values = np.asarray(history, dtype=np.float32)[:, cols]
+        observed = ~np.asarray(mask, dtype=bool)[:, cols] & np.isfinite(values)
+        rows = np.flatnonzero(observed.all(axis=1))
+        if not rows.size:
+            rows = np.flatnonzero(observed.any(axis=1))
+        last.append(days[rows[-1] if rows.size else -1])
+    return _days(last)
 
 
 def targets_table(area: Area, split: str) -> pd.DataFrame:
     """Una riga per (finestra, query, indice) con le colonne TARGET_COLUMNS, in scala grezza.
 
     y_valid è falso dove target_mask è vero o il target non è finito; lì y_raw è NaN.
-    horizon_days conta i giorni dall'ultimo giorno di storia alla data del target.
+    horizon_days conta i giorni dall'ultima osservazione degli indici alla data del target.
     last_raw è la persistenza ufficiale (ultimo valore valido nella storia grezza).
     """
     n = area.target.shape[0]
@@ -174,9 +215,8 @@ def targets_table(area: Area, split: str) -> pd.DataFrame:
     target = area.target.astype(np.float64)
     valid = ~area.target_mask & np.isfinite(target)
 
-    history_end = _days([ts[-1] for ts in area.history_timestamps])
     target_days = _days(area.target_timestamps.reshape(-1)).reshape(n, N_STEPS)
-    horizon = (target_days - history_end[:, None]).astype(int)
+    horizon = (target_days - _last_observation_days(area)[:, None]).astype(int)
     last = last_observation(area.history, area.history_mask, area.feature_names).astype(np.float64)
 
     ids = np.array(sample_ids(area, split), dtype=object)
@@ -217,19 +257,21 @@ def evaluate_split(
 
 
 Predictor = Callable[[pd.DataFrame, Path, str], tuple[pd.DataFrame, dict]]
-Loader = Callable[[Path, str], Predictor]
+Loader = Callable[[Path, Mapping], Predictor]
 
 
-def _load_persistence(run_dir: Path, split_hash: str) -> Predictor:
-    model = PersistenceBaseline.load(run_dir / MODEL_FILE, split_hash=split_hash)
+def _load_persistence(run_dir: Path, manifest: Mapping) -> Predictor:
+    model = PersistenceBaseline.load(
+        run_dir / MODEL_FILE, split_hash=manifest["split_hash"], fit_ids_hash=manifest["fit_ids_hash"])
     return lambda windows, folder, run_id: (model.predict(windows, run_id), {})
 
 
 def lightgbm_loader(features_for: Callable[[Path, pd.DataFrame], pd.DataFrame]) -> Loader:
     """Loader di E0b. `features_for(cartella dello split, finestre)` restituisce gli aggregati causali."""
 
-    def load(run_dir: Path, split_hash: str) -> Predictor:
-        model = LightGBMBaseline.load(run_dir / MODEL_FILE, split_hash=split_hash)
+    def load(run_dir: Path, manifest: Mapping) -> Predictor:
+        model = LightGBMBaseline.load(
+            run_dir / MODEL_FILE, split_hash=manifest["split_hash"], fit_ids_hash=manifest["fit_ids_hash"])
 
         def predict(windows: pd.DataFrame, folder: Path, run_id: str) -> tuple[pd.DataFrame, dict]:
             table, crossing = model.predict(features_for(folder, windows), windows, run_id)
@@ -253,6 +295,7 @@ class Evaluation:
     predictions: dict[str, pd.DataFrame]  # run_id -> tabella delle predizioni del contratto
     diagnostics: dict[str, dict]
     n_windows: int
+    data_fingerprint: str  # file su cui si è valutato
 
 
 def _sha256(path: Path) -> str:
@@ -288,6 +331,11 @@ def _run_dir(entry: dict, root: Path) -> Path:
     for name, expected in entry["files"].items():
         if _sha256(folder / name) != expected:
             raise ContractError(f"{entry['run_id']}: {name} è cambiato dopo il freeze")
+    # I file nascosti (.DS_Store) li crea il sistema e nessun loader li legge.
+    present = {p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")}
+    unlisted = sorted(present - set(entry["files"]))
+    if unlisted:
+        raise ContractError(f"{entry['run_id']}: {unlisted} non sono fra i file congelati")
     return folder
 
 
@@ -314,8 +362,10 @@ def _prepare(manifest: dict, root: Path, loaders: Mapping[str, Loader]) -> list[
         run_id, kind = entry["run_id"], entry["kind"]
         if not re.fullmatch(r"\w[\w.-]*", run_id):
             raise ContractError(f"run_id {run_id!r}: ammessi solo lettere, cifre, punto, trattino e _")
-        if run_id in known:
-            raise ContractError(f"run_id ripetuto {run_id}")
+        # Maiuscole e minuscole non bastano a distinguerli: su Windows e macOS i file si sovrascriverebbero.
+        same = [k for k in known if k.casefold() == run_id.casefold()]
+        if same:
+            raise ContractError(f"run_id ripetuto {run_id}, c'è già {same[0]}")
         needed = entry["members"] if kind == "ensemble" else [entry["base"]] if kind == "cqr" else []
         absent = [r for r in needed if r not in known]
         if absent:
@@ -329,7 +379,7 @@ def _prepare(manifest: dict, root: Path, loaders: Mapping[str, Loader]) -> list[
         elif kind in loaders:
             folder = _run_dir(entry, root)
             _check_run(entry, folder, manifest)
-            model = loaders[kind](folder, manifest["split_hash"])
+            model = loaders[kind](folder, manifest)
         else:
             raise ContractError(f"{run_id}: tipo {kind!r} non valutabile, {PENDING.get(kind, 'sconosciuto')}")
         ready.append((entry, model))
@@ -338,15 +388,28 @@ def _prepare(manifest: dict, root: Path, loaders: Mapping[str, Loader]) -> list[
 
 
 def _aligned(table: pd.DataFrame, windows: pd.DataFrame, run_id: str) -> pd.DataFrame:
-    """Predizioni nell'ordine delle finestre; devono coprirle tutte e sole."""
+    """Predizioni nell'ordine delle finestre; devono coprirle tutte e sole, con le stesse date e lo stesso `last`.
+
+    Se date o `last_raw` non tornano, il modello ha previsto su dati diversi da quelli del suo sample_id.
+    """
     key = ["sample_id", "query", "index"]
     check_predictions(table)
     got, expected = pd.MultiIndex.from_frame(table[key]), pd.MultiIndex.from_frame(windows[key])
     missing, extra = expected.difference(got), got.difference(expected)
     if len(missing) or len(extra):
         raise ContractError(f"{run_id}: predizioni mancanti {list(missing[:3])}, in più {list(extra[:3])}")
-    quantiles = table.set_index(got)[["q10", "q50", "q90"]].reindex(expected).reset_index(drop=True)
-    return windows.assign(run_id=run_id, **quantiles)[list(PREDICTION_COLUMNS)]
+    table = table.set_index(got).reindex(expected).reset_index(drop=True)
+    windows = windows.reset_index(drop=True)
+    matches = {
+        "target_date": table["target_date"].astype(str) == windows["target_date"].astype(str),
+        "horizon_days": table["horizon_days"] == windows["horizon_days"],
+        "last_raw": np.isclose(table["last_raw"], windows["last_raw"], rtol=0.0, atol=LAST_RAW_TOL, equal_nan=True),
+    }
+    for column, ok in matches.items():
+        if not ok.all():
+            wrong = list(windows.loc[~ok, "sample_id"].unique()[:3])
+            raise ContractError(f"{run_id}: {column} diverso da quello delle finestre {wrong}")
+    return windows.assign(run_id=run_id, **table[["q10", "q50", "q90"]])[list(PREDICTION_COLUMNS)]
 
 
 def evaluate_frozen(
@@ -356,6 +419,7 @@ def evaluate_frozen(
     *,
     loaders: Mapping[str, Loader] | None = None,
     expected_windows: int | None = None,
+    expected_fingerprint: str | None = None,
 ) -> Evaluation:
     """Previsioni e metriche ufficiali di tutti i modelli del manifest sulle aree di `folder`."""
     manifest_path, folder = Path(manifest_path), Path(folder)
@@ -368,6 +432,9 @@ def evaluate_frozen(
     n_windows = sum(a.target.shape[0] for a in areas)
     if expected_windows is not None and n_windows != expected_windows:
         raise ContractError(f"split {split!r}: {n_windows} finestre, la release ne ha {expected_windows}")
+    fingerprint = data_fingerprint(folder)
+    if expected_fingerprint is not None and fingerprint != expected_fingerprint:
+        raise ContractError(f"split {split!r}: i file in {folder} non sono quelli della release")
     truth = pd.concat([targets_table(a, split) for a in areas], ignore_index=True)
     windows = truth.assign(y_raw=np.nan, y_valid=False)
 
@@ -389,7 +456,7 @@ def evaluate_frozen(
         predictions[run_id] = table.assign(y_raw=truth["y_raw"], y_valid=truth["y_valid"])
         results = evaluate_split(predictions[run_id], areas, split, threshold=manifest["target_threshold"])
         rows += [{"run_id": run_id, "split": split, "index": name, **results[name]} for name in INDICES]
-    return Evaluation(pd.DataFrame(rows), predictions, diagnostics, n_windows)
+    return Evaluation(pd.DataFrame(rows), predictions, diagnostics, n_windows, fingerprint)
 
 
 def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
@@ -401,7 +468,8 @@ def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
         for run_id, table in result.predictions.items():
             table.to_csv(tmp / "predictions" / f"{run_id}.csv", index=False, lineterminator="\n")
         result.table.to_csv(tmp / "table.csv", index=False, na_rep="NA", lineterminator="\n")
-        record = {**record, "n_windows": result.n_windows, "diagnostics": result.diagnostics}
+        record = {**record, "n_windows": result.n_windows, "data_fingerprint": result.data_fingerprint,
+                  "diagnostics": result.diagnostics}
         write_json(tmp / "evaluation.json", record)
         os.rename(tmp, target)
     except BaseException:
@@ -411,17 +479,20 @@ def write_evaluation(result: Evaluation, target: Path, record: dict) -> None:
 
 def _run_final(args: argparse.Namespace) -> None:
     target = Path(args.out) / args.split
-    if target.exists():
+    summary = Path(args.results) / f"final_{args.split}.csv"  # versionata: vale anche per gli altri cloni
+    done = [str(p) for p in (target, summary) if p.exists()]
+    if done:
         raise ContractError(
-            f"{target}: split già valutato. Il protocollo lo permette una sola volta; dopo un bug tecnico, "
-            "documentare il motivo in docs/protocol_decisions.md e spostare questa cartella"
+            f"{' e '.join(done)}: split già valutato. Il protocollo lo permette una sola volta; dopo un bug "
+            "tecnico, documentare il motivo in docs/protocol_decisions.md e spostare quanto indicato"
         )
     if args.split == HIDDEN:
-        folder, expected = Path(args.folder), None
+        folder, expected, fingerprint = Path(args.folder), None, None
     else:
-        name, expected = OFFICIAL_SPLITS[args.split]
+        name, expected, fingerprint = OFFICIAL_SPLITS[args.split]
         folder = Path(args.data_root) / name
-    result = evaluate_frozen(args.frozen_config, folder, args.split, expected_windows=expected)
+    result = evaluate_frozen(args.frozen_config, folder, args.split, expected_windows=expected,
+                             expected_fingerprint=fingerprint)
 
     manifest = Path(args.frozen_config)
     record = {
@@ -431,7 +502,6 @@ def _run_final(args: argparse.Namespace) -> None:
         "evaluated_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     write_evaluation(result, target, record)
-    summary = Path(args.results) / f"final_{args.split}.csv"
     summary.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(target / "table.csv", summary)
     shown = ["run_id", "index", "n_items", "rmse", "mase", "pinball_loss", "crps", "coverage", "interval_width"]

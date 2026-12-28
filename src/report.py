@@ -18,6 +18,9 @@ Positivo = miglioramento. E0a ed E0b sono deterministici: una sola run, confront
 
 La decisione applica una soglia pratica, non un test di significatività: l'ultima parola è del gruppo.
 
+Run di refit (`phase: refit` nel manifest): escluse dal confronto ed elencate, perché hanno già visto i tile
+di validazione.
+
 Run sintetiche (fake): segnalate, mai mescolate con quelle vere e mai scritte su file.
 
 Uso:  python -m src.report CARTELLA_DELLA_RUN
@@ -45,10 +48,11 @@ CORE_EXPERIMENTS = {
 }
 DETERMINISTIC = ("E0a", "E0b")
 POST_REFIT = ("E10a", "E10b")  # dopo il refit la validazione è già vista: fuori dall'ablation
+PHASES = ("tuning", "refit")  # nel confronto entra solo il tuning
 STATUSES = ("completed", "failed", "interrupted")
 SAME_FOR_ALL = ("data_hash", "split_hash", "metric_version")
 RUN_FIELDS = (
-    "experiment_id", "reference_id", "run_id", "seed", "status", *SAME_FOR_ALL, "model_params", "wall_time_s",
+    "experiment_id", "reference_id", "run_id", "seed", "status", "phase", *SAME_FOR_ALL, "model_params", "wall_time_s",
     "val_spatial_pinball", "val_temporal_pinball", "notes", "synthetic",
 )
 MIN_GAIN = 0.01  # guadagno spaziale minimo, relativo
@@ -245,7 +249,10 @@ _INTEGER_COLUMNS = ("paired_seeds", "seeds_improved", "model_params")
 
 def compare_runs(runs: Sequence[dict]) -> pd.DataFrame:
     """Tabella di ablation, una riga per esperimento: prima gli obbligatori, poi le varianti."""
-    runs = [r for r in runs if r["experiment_id"] not in POST_REFIT]
+    unknown = {r["run_id"]: r["phase"] for r in runs if r["phase"] not in PHASES}
+    if unknown:
+        raise ContractError(f"phase non ammessa {unknown}, attese {PHASES}")
+    runs = [r for r in runs if r["phase"] == "tuning" and r["experiment_id"] not in POST_REFIT]
     _check_comparable(runs)
     references = dict(CORE_EXPERIMENTS)
     for r in sorted(runs, key=lambda r: r["experiment_id"]):
@@ -292,6 +299,9 @@ def _compare(runs_dir: str, out: str | None) -> None:
     if out and synthetic:
         raise ContractError("run sintetiche: la tabella non si scrive nei risultati")
     print(render_comparison(table, synthetic))
+    refit = [r["run_id"] for r in runs if r["phase"] == "refit"]
+    if refit:
+        print(f"\nrun di refit escluse dal confronto: {', '.join(refit)}")
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(out, na_rep="NA", lineterminator="\n")

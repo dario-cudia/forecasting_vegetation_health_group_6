@@ -12,18 +12,28 @@ import pytest
 from src import metrics as official_script
 from src.baselines import LightGBMBaseline, PersistenceBaseline
 from src.calibrate import Cqr, CqrCell
+from src.config import PROJECT_ROOT
 from src.contracts import INDICES, ContractError
-from src.evaluate import evaluate_frozen, lightgbm_loader, main, read_split, targets_table
+from src import evaluate as evaluate_module
+from src.evaluate import (
+    OFFICIAL_SPLITS, data_fingerprint, evaluate_frozen, lightgbm_loader, main, read_split, targets_table,
+)
+from src.files import hash_ids
 from tests.area_files import write_area
 from tests.test_baselines import make_targets
 
 N = 4
-SHARED = {"data_hash": "d", "split_hash": "s",
+SHARED = {"data_hash": "d", "split_hash": "s", "fit_ids_hash": hash_ids(f"train/90ZZA/{i}" for i in range(9)),
           "metric_version": hashlib.sha256(open(official_script.__file__, "rb").read()).hexdigest()}
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_persistence(run_dir, manifest):
+    return PersistenceBaseline.load(run_dir / "model.json", split_hash=manifest["split_hash"],
+                                    fit_ids_hash=manifest["fit_ids_hash"])
 
 
 def write(path, data):
@@ -124,8 +134,8 @@ def test_predictions_carry_the_truth_of_the_split(frozen):
 def test_models_never_see_the_labels(frozen):
     seen = []
 
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
 
         def predict(windows, folder, run_id):
             seen.append(windows)
@@ -140,8 +150,8 @@ def test_models_never_see_the_labels(frozen):
 
 
 def test_row_order_of_a_model_does_not_matter(frozen):
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
         return lambda windows, folder, run_id: (model.predict(windows, run_id).sample(frac=1, random_state=0), {})
 
     expected = frozen.evaluate().table
@@ -149,11 +159,28 @@ def test_row_order_of_a_model_does_not_matter(frozen):
 
 
 def test_model_that_skips_windows_is_rejected(frozen):
-    def loader(run_dir, split_hash):
-        model = PersistenceBaseline.load(run_dir / "model.json", split_hash=split_hash)
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
         return lambda windows, folder, run_id: (model.predict(windows, run_id).iloc[9:], {})
 
     with pytest.raises(ContractError, match="hidden/45.25/0"):
+        frozen.evaluate(loaders={"persistence": loader})
+
+
+@pytest.mark.parametrize("column, value", [
+    ("last_raw", -7.0), ("target_date", "1999-01-01"), ("horizon_days", 1)])
+def test_predictions_for_other_windows_or_days_are_rejected(frozen, column, value):
+    # sample_id giusto ma dati di un'altra finestra: non si corregge in silenzio, la previsione è sbagliata.
+    def loader(run_dir, manifest):
+        model = load_persistence(run_dir, manifest)
+
+        def predict(windows, folder, run_id):
+            table = model.predict(windows, run_id)
+            table.loc[table.index[0], column] = value
+            return table, {}
+        return predict
+
+    with pytest.raises(ContractError, match=f"s42.*{column}"):
         frozen.evaluate(loaders={"persistence": loader})
 
 
@@ -169,8 +196,10 @@ def test_lightgbm_runs_once_features_are_available(frozen):
     trees = {k: {"q10": 5, "q50": 5, "q90": 5} for k in INDICES}
     model = LightGBMBaseline(min_child_samples=5).refit(features_for(None, train), train, trees, split_hash="s")
     model.save(frozen.run("e0b") / "model.json")
+    fit_ids = {"fit_ids_hash": hash_ids(train["sample_id"])}
     write(frozen.run("e0b") / "run_manifest.json",
-          {"run_id": "e0b", "status": "completed", "synthetic": False, **SHARED})
+          {"run_id": "e0b", "status": "completed", "synthetic": False, **SHARED, **fit_ids})
+    frozen.data |= fit_ids
     frozen.data["models"] = [frozen.entry("e0b", "lightgbm", "model.json", "run_manifest.json")]
     frozen.freeze()
 
@@ -187,6 +216,7 @@ def test_lightgbm_runs_once_features_are_available(frozen):
     ({"split_hash": "altro"}, "split_hash"),
     ({"data_hash": "altro"}, "data_hash"),
     ({"metric_version": "altro"}, "metric_version"),
+    ({"fit_ids_hash": "altro"}, "fit_ids_hash"),  # tuning e refit mescolati
     ({"run_id": "altra"}, "run_id"),
 ])
 def test_run_not_fit_for_the_final_evaluation_is_rejected(frozen, changes, match):
@@ -202,11 +232,40 @@ def test_file_changed_after_the_freeze_is_rejected(frozen):
         frozen.evaluate()
 
 
+def test_tuning_model_in_a_refit_run_is_rejected(frozen):
+    # La run dichiara le finestre giuste, ma model.json è quello stimato su altre.
+    last = np.full((5, 3), 0.5)
+    tuning = PersistenceBaseline().fit(make_targets(last, np.full((5, 3, 3), 0.5), split="train"))
+    tuning.save(frozen.run("s42") / "model.json", split_hash="s")
+    frozen.data["models"][0] = frozen.entry("s42", "persistence", "model.json", "run_manifest.json")
+    frozen.freeze()
+    with pytest.raises(ContractError, match="finestre"):
+        frozen.evaluate()
+
+
 def test_run_manifest_must_be_frozen_too(frozen):
     del frozen.data["models"][0]["files"]["run_manifest.json"]
     frozen.freeze()
     with pytest.raises(ContractError, match="run_manifest.json"):
         frozen.evaluate()
+
+
+@pytest.mark.parametrize("run_id, name", [("s42", "model.json"), ("e10b", "note.json")])
+def test_every_file_of_the_run_folder_must_be_frozen(frozen, run_id, name):
+    # Un file fuori dal manifest può cambiare dopo il freeze senza che nessun hash se ne accorga.
+    path = frozen.run(run_id) / name
+    path.write_text(path.read_text(encoding="utf-8") if path.exists() else "{}", encoding="utf-8")
+    for entry in frozen.data["models"]:
+        if entry["run_id"] == run_id:
+            entry["files"].pop(name, None)
+    frozen.freeze()
+    with pytest.raises(ContractError, match=name):
+        frozen.evaluate()
+
+
+def test_hidden_system_files_do_not_block_the_evaluation(frozen):
+    (frozen.run("s42") / ".DS_Store").write_bytes(b"macOS")
+    assert len(frozen.evaluate().table) == 12
 
 
 @pytest.mark.parametrize(("field", "value", "match"), [
@@ -249,6 +308,19 @@ def test_repeated_run_id_is_rejected(frozen):
     frozen.data["models"].insert(1, frozen.data["models"][0])
     frozen.freeze()
     with pytest.raises(ContractError, match="s42"):
+        frozen.evaluate()
+
+
+def test_run_ids_differing_only_by_case_are_rejected(frozen):
+    # Su Windows e macOS S42.csv sovrascriverebbe s42.csv.
+    frozen.data["models"].insert(1, {**frozen.data["models"][0], "run_id": "S42"})
+    run = json.loads((frozen.run("s42") / "run_manifest.json").read_text(encoding="utf-8"))
+    write(frozen.root / "runs" / "altra" / "run_manifest.json", {**run, "run_id": "S42"})
+    (frozen.root / "runs" / "altra" / "model.json").write_bytes((frozen.run("s42") / "model.json").read_bytes())
+    entry = frozen.entry("altra", "persistence", "model.json", "run_manifest.json")
+    frozen.data["models"][1] = {**entry, "run_id": "S42"}
+    frozen.freeze()
+    with pytest.raises(ContractError, match="S42.*s42"):
         frozen.evaluate()
 
 
@@ -295,6 +367,18 @@ def test_a_split_is_evaluated_only_once(frozen, capsys):
     assert (frozen.root / "final" / "hidden" / "evaluation.json").read_bytes() == before
 
 
+def test_split_evaluated_on_another_clone_is_not_repeated(frozen, capsys):
+    # runs/ non è versionata: su un altro clone c'è solo la tabella committata in results/.
+    summary = frozen.root / "results" / "final_hidden.csv"
+    summary.parent.mkdir()
+    summary.write_text("tabella committata", encoding="utf-8")
+    assert frozen.cli() == 2
+    err = capsys.readouterr().err
+    assert "una sola volta" in err and "final_hidden.csv" in err
+    assert summary.read_text(encoding="utf-8") == "tabella committata"
+    assert not (frozen.root / "final").exists()
+
+
 def test_nothing_is_written_when_the_evaluation_fails(frozen, capsys):
     frozen.edit_run("s42", synthetic=True)
     assert frozen.cli() == 2
@@ -310,6 +394,53 @@ def test_official_split_must_be_complete(frozen, capsys):
                  "--out", str(frozen.root / "final"), "--results", str(frozen.root / "results")])
     assert code == 2
     assert "3336" in capsys.readouterr().err
+
+
+def official(frozen, monkeypatch, fingerprint):
+    """Fa passare le aree finte per lo split ID, con l'impronta attesa `fingerprint`."""
+    monkeypatch.setitem(evaluate_module.OFFICIAL_SPLITS, "id", (frozen.folder.name, 2 * N, fingerprint))
+    return main(["--frozen-config", str(frozen.path), "--split", "id", "--data-root", str(frozen.root),
+                 "--out", str(frozen.root / "final"), "--results", str(frozen.root / "results")])
+
+
+def test_official_split_must_be_the_release(frozen, monkeypatch, capsys):
+    # Stesso numero di finestre, un valore diverso: file corrotto o altra versione dei dati.
+    expected = data_fingerprint(frozen.folder)
+    rng = np.random.default_rng(5)
+    write_area(frozen.folder, "45.50", rng.uniform(0.3, 0.7, size=(N, 3, 3)), rng.uniform(0.3, 0.7, size=(N, 3)))
+    assert official(frozen, monkeypatch, expected) == 2
+    assert "release" in capsys.readouterr().err
+    assert not (frozen.root / "results").exists()
+
+
+def test_official_split_of_the_release_is_evaluated(frozen, monkeypatch):
+    expected = data_fingerprint(frozen.folder)
+    assert official(frozen, monkeypatch, expected) == 0
+
+
+def test_record_identifies_the_evaluated_data(frozen):
+    # Per il test nascosto non c'è un'impronta attesa: resta scritto su quali file si è valutato.
+    assert frozen.cli() == 0
+    record = json.loads((frozen.root / "final" / "hidden" / "evaluation.json").read_text(encoding="utf-8"))
+    assert record["data_fingerprint"] == data_fingerprint(frozen.folder)
+
+
+def test_fingerprint_does_not_depend_on_line_endings(frozen):
+    # git può convertire i .json in CRLF su Windows: i dati sono gli stessi.
+    before = data_fingerprint(frozen.folder)
+    path = frozen.folder / "45.25.json"
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert data_fingerprint(frozen.folder) == before
+
+
+@pytest.mark.parametrize("split", list(OFFICIAL_SPLITS))
+def test_local_official_data_are_the_release(split):
+    # Solo i byte dei file, nessuna metrica.
+    name, _, expected = OFFICIAL_SPLITS[split]
+    folder = PROJECT_ROOT / "DATA" / name
+    if not folder.is_dir():
+        pytest.skip("DATA/ assente")
+    assert data_fingerprint(folder) == expected
 
 
 @pytest.mark.parametrize("args", [["--split", "hidden"], ["--split", "id", "--folder", "x"], ["--split", "train"]])

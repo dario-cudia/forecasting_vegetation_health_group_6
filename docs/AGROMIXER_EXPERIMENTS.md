@@ -106,7 +106,7 @@ E2F aggiunto per evitare confronto iniquo tra MLP past-only e core future-enable
 
 ### E0a — Persistence probabilistica
 
-Per ogni passo h e indice k, sui soli fit calcolare residui raw `r=y-last`; stimare quantili empirici .1 e .9 (default NumPy linear quantile, salvare metodo e n). q50=last per tutte le finestre; q10=last+min(Q10(r),0), q90=last+max(Q90(r),0). Il clipping alla mediana preserva persistenza centrale e ordering; dichiarare frequenza. Nessun fit su validation. Non stimare residual quantiles a partire dagli errori dei test. Una sola run deterministica. Output esattamente come altri modelli.
+Per ogni passo h e indice k, sui soli fit calcolare residui raw `r=y-last`; stimare quantili empirici .1 e .9 (default NumPy linear quantile, salvare metodo e n). q50=last per tutte le finestre; q10=last+min(Q10(r),0), q90=last+max(Q90(r),0). Il clipping alla mediana preserva persistenza centrale e ordering; dichiarare frequenza. Se un indice non è mai osservato nella storia, `last` non esiste: usare i quantili .1/.5/.9 dei target di fit della stessa cella (h,k) e dichiarare il numero di finestre. Nessun fit su validation. Non stimare residual quantiles a partire dagli errori dei test. Una sola run deterministica. Output esattamente come altri modelli.
 
 ### E0b — LightGBM a quantili
 
@@ -196,7 +196,7 @@ Fit dei soli 9 coefficienti s per step/indice sui 9 tile di calibrazione dell'op
 
 ## 8. Registrazione delle run e template risultati
 
-Ogni run scrive `run_manifest.json`, YAML risolto, log epoch CSV, checkpoint, predizioni validation, metriche JSON/CSV. Campi minimi: `experiment_id, reference_id, run_id, seed, status, commit, data_hash, split_hash, scaler_hash, config_hash, metric_version, model_params, best_epoch, wall_time_s, device, peak_memory_if_available, val_spatial_pinball, val_temporal_pinball, val_spatial_rmse_by_index, val_temporal_rmse_by_index, coverage, width, notes`. Valori non misurati = NA, non 0. Riportare errori e run interrotte con motivazione; non scartare seed perché performance bassa. Tabella aggregata generata automaticamente da file run, non ricopiata a mano.
+Ogni run scrive `run_manifest.json`, YAML risolto, log epoch CSV, checkpoint, predizioni validation, metriche JSON/CSV. Campi minimi: `experiment_id, reference_id, run_id, seed, status, phase, commit, data_hash, split_hash, fit_ids_hash, scaler_hash, config_hash, metric_version, model_params, best_epoch, wall_time_s, device, peak_memory_if_available, val_spatial_pinball, val_temporal_pinball, val_spatial_rmse_by_index, val_temporal_rmse_by_index, coverage, width, notes`. `phase` vale `tuning` o `refit`: il refit ha già visto i tile di validazione e resta fuori dall'ablation. `fit_ids_hash` è `hash_ids()` di `src/files.py` sulle finestre di fit: distingue tuning e refit, che hanno lo stesso `split_hash`. Valori non misurati = NA, non 0. Riportare errori e run interrotte con motivazione; non scartare seed perché performance bassa. Tabella aggregata generata automaticamente da file run, non ricopiata a mano.
 
 | E-ID | Riferimento | Seed completati | Pinball S mean±sd | Pinball T mean±sd | Δ S relativo | Params | Tempo | Decisione |
 |---|---|---|---|---|---|---|---|---|

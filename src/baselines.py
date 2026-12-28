@@ -8,6 +8,10 @@ NumPy (lineare). Poi, per ogni finestra:
     q10 = last + min(Q10(r), 0)
     q90 = last + max(Q90(r), 0)
 
+Se un indice non è mai osservato nella storia, `last` manca e la persistenza non esiste: lì si usano
+i quantili Q10, Q50 e Q90 dei target di fit della stessa cella, con un avviso. Le righe restano
+riconoscibili nella tabella, perché `last_raw` è NaN.
+
 Il taglio a zero tiene la mediana sulla persistenza e i quantili ordinati; quante volte scatta
 si registra in `state()`. Nessun fit sulle validazioni né sui test: la scelta dei dati spetta a
 chi chiama `fit`. Una sola run deterministica, uscita nel formato della tabella delle predizioni.
@@ -18,6 +22,9 @@ stopping sulla validazione spaziale; nel refit finale è fissato prima. I regres
 e i quantili si possono incrociare: si riordinano, e la frequenza degli incroci prima del riordino si
 restituisce con le predizioni.
 
+Il file salvato di entrambe registra lo split e l'hash delle finestre di fit: al caricamento un modello del
+tuning non può passare per quello del refit, che usa lo stesso splits.json.
+
 Entrambe lavorano sulla tabella TARGET_COLUMNS di `src.evaluate.targets_table`, in scala grezza. E0b
 vuole anche le feature: un DataFrame con indice (sample_id, query) e una colonna per aggregato causale
 (136, di A), senza NaN.
@@ -25,6 +32,7 @@ vuole anche le feature: un DataFrame con indice (sample_id, query) e una colonna
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -32,7 +40,7 @@ import numpy as np
 import pandas as pd
 
 from src.contracts import INDICES, PREDICTION_COLUMNS, QUANTILES, ContractError, check_predictions
-from src.files import write_json
+from src.files import hash_ids, write_json
 from src.metrics_wrapper import N_STEPS
 
 QUANTILE_METHOD = "linear"  # default di np.quantile
@@ -40,8 +48,8 @@ QUANTILE_METHOD = "linear"  # default di np.quantile
 QUANTILE_COLUMNS = ("q10", "q50", "q90")
 FEATURE_KEY = ["sample_id", "query"]
 FIT_SPLIT = "train"  # unico split da cui vengono fit e validazione interna
-E0A_FORMAT_VERSION = 1
-E0B_FORMAT_VERSION = 1
+E0A_FORMAT_VERSION = 2  # 2: aggiunti i quantili dei target e fit_ids_hash
+E0B_FORMAT_VERSION = 2  # 2: aggiunto fit_ids_hash
 E0B_PATIENCE = 30
 E0B_PARAMS = {
     "n_estimators": 500,
@@ -58,9 +66,10 @@ class PersistenceBaseline:
 
     def __init__(self) -> None:
         self._cells: list[dict] | None = None
+        self._fit_ids_hash = ""
 
     def fit(self, targets: pd.DataFrame) -> PersistenceBaseline:
-        """Stima gli offset dai residui y_raw - last_raw dei target validi, per (query, indice)."""
+        """Stima offset dei residui y_raw - last_raw e quantili dei target validi, per (query, indice)."""
         valid = targets[targets["y_valid"].astype(bool)]
         residuals = valid["y_raw"].to_numpy(dtype=float) - valid["last_raw"].to_numpy(dtype=float)
         cells = []
@@ -72,27 +81,36 @@ class PersistenceBaseline:
                 if r.size == 0:
                     raise ValueError(f"E0a: nessun residuo valido per passo {q}, indice {name}")
                 r10, r90 = np.quantile(r, [0.1, 0.9], method=QUANTILE_METHOD)
+                y = valid["y_raw"].to_numpy(dtype=float)[sel]
+                y10, y50, y90 = np.quantile(y, QUANTILES, method=QUANTILE_METHOD)
                 cells.append({
                     "query": q, "index": name, "n": int(r.size),
                     "residual_q10": float(r10), "residual_q90": float(r90),
                     "lower": float(min(r10, 0.0)), "upper": float(max(r90, 0.0)),
+                    "target_q10": float(y10), "target_q50": float(y50), "target_q90": float(y90),
                 })
-        self._cells = cells
+        self._cells, self._fit_ids_hash = cells, hash_ids(targets["sample_id"])
         return self
 
-    def _offsets(self) -> pd.DataFrame:
+    def _by_cell(self) -> pd.DataFrame:
         if self._cells is None:
             raise RuntimeError("E0a: chiamare fit prima di predict")
-        return pd.DataFrame(self._cells).set_index(["query", "index"])[["lower", "upper"]]
+        return pd.DataFrame(self._cells).set_index(["query", "index"])
 
     def predict(self, targets: pd.DataFrame, run_id: str) -> pd.DataFrame:
         """Tabella delle predizioni del contratto, una riga per riga di `targets`, stesso ordine."""
-        offsets = self._offsets()
+        cells = self._by_cell()
         keys = pd.MultiIndex.from_arrays([targets["query"], targets["index"]])
-        lower = offsets["lower"].reindex(keys).to_numpy()
-        upper = offsets["upper"].reindex(keys).to_numpy()
+        cells = cells.reindex(keys)
         last = targets["last_raw"].to_numpy(dtype=float)
-        table = targets.assign(run_id=run_id, q10=last + lower, q50=last, q90=last + upper)
+        quantiles = {"q10": last + cells["lower"].to_numpy(), "q50": last, "q90": last + cells["upper"].to_numpy()}
+        missing = ~np.isfinite(last)
+        if missing.any():
+            n = targets.loc[missing, "sample_id"].nunique()
+            warnings.warn(f"E0a: {n} finestre con un indice mai osservato, si usano i quantili dei target di fit",
+                          RuntimeWarning, stacklevel=2)
+            quantiles = {q: np.where(missing, cells[f"target_{q}"].to_numpy(), v) for q, v in quantiles.items()}
+        table = targets.assign(run_id=run_id, **quantiles)
         table = table[list(PREDICTION_COLUMNS)]
         check_predictions(table)
         return table
@@ -105,6 +123,7 @@ class PersistenceBaseline:
             "model": self.name,
             "method": QUANTILE_METHOD,
             "quantiles": [0.1, 0.9],
+            "fit_ids_hash": self._fit_ids_hash,
             "cells": [dict(c) for c in self._cells],
             "n_clipped_lower": sum(c["residual_q10"] > 0 for c in self._cells),
             "n_clipped_upper": sum(c["residual_q90"] < 0 for c in self._cells),
@@ -114,8 +133,8 @@ class PersistenceBaseline:
         return write_json(path, {"format_version": E0A_FORMAT_VERSION, "split_hash": split_hash, "state": self.state()})
 
     @classmethod
-    def load(cls, path: str | Path, *, split_hash: str) -> PersistenceBaseline:
-        """Rilegge gli offset e verifica che vengano dallo split `split_hash`."""
+    def load(cls, path: str | Path, *, split_hash: str, fit_ids_hash: str) -> PersistenceBaseline:
+        """Rilegge gli offset e verifica split e finestre di fit (`src.files.hash_ids`)."""
         path = Path(path)
         data = json.loads(path.read_text(encoding="utf-8"))
         state = data.get("state", {})
@@ -123,9 +142,15 @@ class PersistenceBaseline:
             raise ContractError(f"{path.name}: non è un modello E0a scritto da src.baselines")
         if data["split_hash"] != split_hash:
             raise ContractError(f"{path.name}: stimato sullo split {data['split_hash']}, atteso {split_hash}")
+        _check_fit_windows(path, state, fit_ids_hash)
         model = cls()
-        model._cells = state["cells"]
+        model._cells, model._fit_ids_hash = state["cells"], fit_ids_hash
         return model
+
+
+def _check_fit_windows(path: Path, state: Mapping, fit_ids_hash: str) -> None:
+    if state["fit_ids_hash"] != fit_ids_hash:
+        raise ContractError(f"{path.name}: stimato su altre finestre di fit; modello del tuning invece del refit?")
 
 
 def sort_quantiles(raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -180,6 +205,7 @@ class LightGBMBaseline:
         self._boosters: dict[str, dict] | None = None  # indice -> colonna del quantile -> Booster
         self._columns: list[str] = []
         self._split_hash = ""
+        self._fit_ids_hash = ""
 
     def fit(
         self,
@@ -232,6 +258,7 @@ class LightGBMBaseline:
                         callbacks=[lgb.early_stopping(E0B_PATIENCE, verbose=False)],
                     )
         self._boosters, self._columns, self._split_hash = boosters, columns, split_hash
+        self._fit_ids_hash = hash_ids(targets["sample_id"])
         return self
 
     @staticmethod
@@ -288,6 +315,7 @@ class LightGBMBaseline:
             "patience": E0B_PATIENCE,
             "target_scale": "raw",
             "split_hash": self._split_hash,
+            "fit_ids_hash": self._fit_ids_hash,
             "features": list(self._columns),
             "n_trees": {
                 # best_iteration è 0 o -1 quando non c'è stato early stopping: valgono tutti gli alberi.
@@ -303,8 +331,8 @@ class LightGBMBaseline:
         return write_json(path, {"format_version": E0B_FORMAT_VERSION, "state": self.state(), "trees": trees})
 
     @classmethod
-    def load(cls, path: str | Path, *, split_hash: str) -> LightGBMBaseline:
-        """Rilegge il modello e verifica che venga dallo split `split_hash`."""
+    def load(cls, path: str | Path, *, split_hash: str, fit_ids_hash: str) -> LightGBMBaseline:
+        """Rilegge il modello e verifica split e finestre di fit (`src.files.hash_ids`)."""
         path = Path(path)
         data = json.loads(path.read_text(encoding="utf-8"))
         state = data.get("state", {})
@@ -312,12 +340,13 @@ class LightGBMBaseline:
             raise ContractError(f"{path.name}: non è un modello E0b scritto da src.baselines")
         if state["split_hash"] != split_hash:
             raise ContractError(f"{path.name}: stimato sullo split {state['split_hash']}, atteso {split_hash}")
+        _check_fit_windows(path, state, fit_ids_hash)
         lgb = _lightgbm()
         model = cls(seed=state["seed"], **state["params"])
         model._boosters = {
             name: {c: lgb.Booster(model_str=text) for c, text in per_q.items()} for name, per_q in data["trees"].items()
         }
-        model._columns, model._split_hash = state["features"], split_hash
+        model._columns, model._split_hash, model._fit_ids_hash = state["features"], split_hash, fit_ids_hash
         return model
 
 
