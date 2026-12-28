@@ -41,17 +41,7 @@ class TestContract:
         run(build(future), batch)
         assert torch.equal(batch["wx"], before)
 
-    @pytest.mark.parametrize(
-        "accelerator",
-        [
-            pytest.param(
-                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA non disponibile")
-            ),
-            pytest.param(
-                "mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS non disponibile")
-            ),
-        ],
-    )
+    @pytest.mark.parametrize("accelerator", ACCELERATORS)
     def test_accelerator_matches_cpu(self, future, accelerator):
         model, batch = build(future), make_inputs()
         expected = run(model, batch)
