@@ -5,7 +5,8 @@ Implementazioni minime con la stessa interfaccia dei moduli reali. Servono a lav
 | File previsto | Fake | Lo scrive |
 |---|---|---|
 | `synthetic.py` | F-DATA.1 batch sintetici con segnale noto, F-DATA.3 aggregati finti | B |
-| `scaler.py` | F-DATA.4 `IdentityScaler` | A |
+| `scaler.py` | F-DATA.4 `IdentityScaler` (fatto) | A |
+| `fake_predictions.py` | F-EVAL.2 generatore di `tests/fixtures/fake_predictions/` (fatto) | A |
 | `models.py` | F-MODEL.1 `DummyPersistence` (fatto) | C |
 | `fake_run.py` | F-MODEL.2 generatore della run finta in `tests/fixtures/fake_run/` (fatto) | C |
 
