@@ -2,3 +2,5 @@
 tests/fixtures/** text eol=lf
 # Script dei docenti, hash controllato dai test: git non deve mai convertire i fine riga.
 src/metrics.py -text
+# Split e manifest: hash uguali su ogni sistema.
+splits/** text eol=lf

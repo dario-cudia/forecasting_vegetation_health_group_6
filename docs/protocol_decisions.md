@@ -20,6 +20,7 @@ Allegati: [`train_tiles_crop60.txt`](../train_tiles_crop60.txt) (lista dei tile 
 | Decisione | Opzioni | Scelta | Data |
 |---|---|---|---|
 | Split interno | (a) per tile con calibrazione · (b) casuale per finestre, variante b′ per minicubo · (c) per tile senza calibrazione | **(a)**: 13 tile di fit (cutoff `strict_nonoverlap` al 01/06/2019), 9 di validazione spaziale, 9 di calibrazione; seed 42. Liste dei tile in [PIANO_AZIONE.md](PIANO_AZIONE.md), protocollo punto 2 | 06/12/2026 |
+| Congelamento di manifest e split | — | `splits/manifest.json` e `splits/splits.json`: 30.121 fit, 5.519 validazione temporale, 12.200 validazione spaziale, 5.426 calibrazione, 2.032 escluse. Audit senza errori sulle 104.699 finestre. `split_hash` `df5ae520…` | 29/12/2026 |
 
 **Motivazione della scelta (a).** La validazione spaziale su tile mai visti imita OOD-S e il test nascosto a celle di latitudine. I 9 tile di calibrazione, mai usati per pesi, scaler o selezione, rendono la CQR (E10b) indipendente. La (b) è stata scartata perché, con stride 4, finestre sovrapposte dello stesso minicubo finirebbero fra fit e validazione. La (c) è stata scartata perché la CQR si stimerebbe sulla validazione dell'early stopping.
 

@@ -99,7 +99,7 @@ def write_area(
             "csv": f"minicube_0_{name}.csv",
             "history_start": hts[-1][0],
             "history_end": hts[-1][-1],
-            "future_start": fts[-1][0],
+            "future_start": tts[-1][0],  # come nei file veri: data del primo target, non primo giorno di future
             "future_end": fts[-1][-1],
             "climate": "unknown",
         })
