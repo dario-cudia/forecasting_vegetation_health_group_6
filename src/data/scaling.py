@@ -21,11 +21,16 @@ Uso tipico:
     scaler = load_scaler("runs/scaler_fit.json", split_hash=hash_split(splits), fit_ids_hash=hash_ids(fit_ids))
 
 Lo scaler del tuning e quello del refit hanno lo stesso `split_hash`: li distingue `fit_ids_hash`.
+
+Da riga di comando:  python -m src.data.scaling --splits splits/splits.json --out runs/scaler_fit.json
+Per il refit finale: --subset refit --out runs/scaler_refit.json
 """
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import sys
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -232,3 +237,38 @@ def load_scaler(path: str | Path, *, split_hash: str, fit_ids_hash: str) -> Scal
         for key in ("weather", "vegetation", "target")
     }
     return Scaler(**groups, **data)
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Import qui: split e dataset dipendono da questo modulo.
+    from src.config import load_config, resolve_path
+    from src.data.dataset import read_areas
+    from src.data.schema import TRAIN_FOLDER
+    from src.data.split import load_splits, subset_ids
+    from src.files import hash_split
+
+    parser = argparse.ArgumentParser(prog="python -m src.data.scaling", description="Stima lo scaler sul fit.")
+    parser.add_argument("--data-root", help="default: paths.data_root della config")
+    parser.add_argument("--splits", default="splits/splits.json")
+    parser.add_argument("--subset", choices=("fit", "refit"), default="fit")
+    parser.add_argument("--out", default="runs/scaler_fit.json")
+    args = parser.parse_args(argv)
+    cfg = load_config()
+    try:
+        splits = load_splits(args.splits)
+        ids = subset_ids(splits, args.subset)
+        folder = Path(args.data_root or resolve_path(cfg.paths.data_root)) / TRAIN_FOLDER
+        scaler = fit_scaler(
+            read_areas(folder, ids), ids, split_hash=hash_split(splits), eps=cfg.preprocessing.eps,
+            weather_transform=cfg.preprocessing.weather_scaler,
+            vegetation_transform=cfg.preprocessing.vegetation_scaler,
+        )
+    except (ContractError, OSError) as exc:
+        print(f"errore: {exc}", file=sys.stderr)
+        return 2
+    print(f"{scaler.save(args.out)}: {scaler.n_windows} finestre ({args.subset})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

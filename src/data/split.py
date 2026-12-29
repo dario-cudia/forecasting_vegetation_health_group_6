@@ -1,4 +1,4 @@
-"""Split interno del train, opzione (a) (owner A, Roadmap §3.2, PIANO_AZIONE protocollo punto 2).
+"""Split interno del train, opzione (a).
 
 Tile: ordinati e permutati con il seed; quelli con almeno `force_fit_min_share` delle finestre vanno nel
 fit, gli altri uno alla volta al gruppo più lontano dalla propria quota. Dentro i tile di fit decide il
@@ -70,7 +70,7 @@ def temporal_masks(first_day: np.ndarray, last_day: np.ndarray, cutoff: str) -> 
 
 def build_splits(data_root: str | Path, manifest: Mapping, tile_list: str | Path, cfg: SplitConfig) -> dict:
     if cfg.option != "a":
-        raise ContractError(f"split.option {cfg.option!r}: è implementata solo la (a), scelta il 06/12/2026")
+        raise ContractError(f"split.option {cfg.option!r}: è implementata solo la opzione (a)")
     if manifest["errors"]:
         raise ContractError(f"manifest con errori, da risolvere prima dello split: {list(manifest['errors'])}")
     if manifest["tile_list_sha256"] != sha256_text(tile_list):

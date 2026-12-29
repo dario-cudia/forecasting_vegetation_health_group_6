@@ -1,7 +1,6 @@
 """Scrive aree finte nel formato dei file forniti (`<area>.npz` + `<area>.json`), solo per i test.
 
-Stesse chiavi, dtype e array a lunghezza variabile dei file in DATA/ (controllati il 09/12/2026
-su `ood-s_chopped_multi_output_clear_sky/45.25`). Valori generati, mai copiati dai dati reali.
+Stesse chiavi, dtype e array a lunghezza variabile dei file in DATA/. Valori generati, mai copiati dai dati reali.
 
 Disposizione dei giorni di ogni finestra (serve a ricavare a mano i valori attesi nei test):
 - storia di 21 giorni da `start` a `start + 20`; gli indici sono osservati nei giorni 0, 10 e 20,
@@ -99,7 +98,7 @@ def write_area(
             "csv": f"minicube_0_{name}.csv",
             "history_start": hts[-1][0],
             "history_end": hts[-1][-1],
-            "future_start": tts[-1][0],  # come nei file veri: data del primo target, non primo giorno di future
+            "future_start": tts[-1][0],
             "future_end": fts[-1][-1],
             "climate": "unknown",
         })

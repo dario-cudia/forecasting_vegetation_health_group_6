@@ -39,7 +39,7 @@ _FUTURE_KEYS = ("future", "future_mask", "future_timestamps", "future_target_pos
 class WindowArea(Area):
     """Un'area con anche il futuro; si può passare dove serve una `Area` (scaler, targets_table)."""
 
-    future: np.ndarray  # (N,) oggetti, ciascuno T×F float32, meteo perturbato come fornito
+    future: np.ndarray  # (N,) oggetti, ciascuno T×F float32, meteo perturbato
     future_mask: np.ndarray  # (N,) oggetti, ciascuno T×F bool, True = mancante
     future_timestamps: np.ndarray  # (N,) oggetti, liste di T date ISO
     target_positions: np.ndarray  # (N, 3) int, righe di `future` in cui cadono i target

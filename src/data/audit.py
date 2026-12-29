@@ -32,7 +32,7 @@ from src.metrics import TARGET_NAMES
 
 FORMAT_VERSION = 1
 METRICS_SCRIPT = Path(__file__).resolve().parents[1] / "metrics.py"
-SLIDES_TRAIN_WINDOWS = 55_338  # numero riportato nelle slide, solo per annotare la differenza
+SLIDES_TRAIN_WINDOWS = 55_338
 MAX_EXAMPLES = 5
 
 
